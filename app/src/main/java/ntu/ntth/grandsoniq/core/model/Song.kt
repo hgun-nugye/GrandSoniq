@@ -28,7 +28,11 @@ data class Song(
     val lyrics: String = "",
     val replayGainDb: Float? = null,
     val isPremium: Boolean = false,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val trackNumber: Int? = null,
+    val publisherId: String = "",
+    val publisher: Publisher? = null,
+    val moderationStatus: String = "approved"
 ) {
     fun resolvedArtistIds(): List<String> =
         artistIds.filter { it.isNotBlank() }

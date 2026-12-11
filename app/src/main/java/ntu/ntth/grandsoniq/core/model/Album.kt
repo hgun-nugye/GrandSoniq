@@ -12,5 +12,9 @@ data class Album(
     val artistName: String = "",
     val coverUrl: String = "",
     val songIds: List<String> = emptyList(),
-    val releaseDate: Long = 0L
+    val releaseDate: Long = 0L,
+    val publisherId: String = "",
+    val publisher: Publisher? = null,
+    val moderationStatus: String = "approved",
+    val createdAt: Long = 0L
 )

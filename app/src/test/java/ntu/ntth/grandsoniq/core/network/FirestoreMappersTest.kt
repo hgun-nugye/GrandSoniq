@@ -140,4 +140,106 @@ class FirestoreMappersTest {
         assertEquals("editor_1", playlist.lastEditedBy)
         assertEquals(listOf("s1", "s2"), playlist.songIds)
     }
+
+    @Test
+    fun `mapToSong mapToAlbum mapToPublisher and mapToUserSettings parse 31-table snake_case schema`() {
+        val rawSong = mapOf(
+            "id" to "song_nang_tho",
+            "title" to "Nàng Thơ",
+            "genre_id" to "ballad",
+            "album_id" to "alb_hoang_dung",
+            "track_number" to 2,
+            "publisher_id" to "pub_grandsoniq",
+            "cover_url" to "https://cdn/cover.webp",
+            "duration_ms" to 254_000L,
+            "play_count" to 12_345L,
+            "lyrics" to "[00:01.00]Em...",
+            "is_premium" to true,
+            "moderation_status" to "approved"
+        )
+        val song = mapToSong("song_nang_tho", rawSong)
+        assertEquals("ballad", song.genreID)
+        assertEquals("alb_hoang_dung", song.albumId)
+        assertEquals(2, song.trackNumber)
+        assertEquals("pub_grandsoniq", song.publisherId)
+        assertEquals("https://cdn/cover.webp", song.coverUrl)
+        assertEquals(254_000L, song.duration)
+        assertEquals(12_345L, song.playCount)
+        assertEquals(true, song.isPremium)
+        assertEquals("approved", song.moderationStatus)
+
+        val rawAlbum = mapOf(
+            "id" to "alb_hoang_dung",
+            "title" to "25",
+            "artist_id" to "art_hoang_dung",
+            "publisher_id" to "pub_grandsoniq",
+            "cover_url" to "https://cdn/alb.webp",
+            "release_date" to "2020-12-10",
+            "moderation_status" to "approved"
+        )
+        val album = mapToAlbum("alb_hoang_dung", rawAlbum)
+        assertEquals("art_hoang_dung", album.artistId)
+        assertEquals("pub_grandsoniq", album.publisherId)
+        assertEquals(1_607_558_400_000L, album.releaseDate)
+
+        val pub = mapToPublisher(
+            "pub_grandsoniq",
+            mapOf(
+                "id" to "pub_grandsoniq",
+                "name" to "GrandSoniq Music",
+                "representative_uid" to "demo_admin_01",
+                "logo_url" to "https://cdn/logo.png",
+                "is_verified" to true,
+                "status" to "active"
+            )
+        )
+        assertEquals("GrandSoniq Music", pub.name)
+        assertEquals("demo_admin_01", pub.representativeUid)
+        assertEquals(true, pub.isVerified)
+        assertEquals(true, pub.isActive)
+
+        val settings = mapToUserSettings(
+            "u1",
+            mapOf(
+                "audio_quality" to "lossless",
+                "wifi_only_download" to false,
+                "data_saver" to true,
+                "notif_account_security" to true,
+                "notif_new_releases" to false,
+                "notif_premium_updates" to true,
+                "notif_system_announcements" to false
+            )
+        )
+        assertEquals("lossless", settings.audioQuality)
+        assertEquals(false, settings.wifiOnlyDownload)
+        assertEquals(true, settings.dataSaver)
+        assertEquals(false, settings.notifNewReleases)
+        assertEquals(false, settings.notifSystemAnnouncements)
+    }
+
+    @Test
+    fun `mapToPlaylist derives curated category for system owners and compositeId joins cleanly`() {
+        val sysPl = mapToPlaylist(
+            docId = "pl_top50",
+            data = mapOf(
+                "id" to "pl_top50",
+                "name" to "Top 50",
+                "owner_id" to "demo_admin_01",
+                "is_public" to true
+            )
+        )
+        assertEquals(true, sysPl.isCuratedForHome)
+
+        val userPl = mapToPlaylist(
+            docId = "pl_user_mix",
+            data = mapOf(
+                "id" to "pl_user_mix",
+                "name" to "My Mix",
+                "owner_id" to "uid_regular_user",
+                "is_public" to true
+            )
+        )
+        assertEquals(false, userPl.isCuratedForHome)
+        assertEquals("song_1__art_1", FirestoreSchema.compositeId("song_1", "art_1"))
+    }
 }

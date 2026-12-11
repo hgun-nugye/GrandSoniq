@@ -22,27 +22,40 @@ service cloud.firestore {
     function isActiveAccount() {
       return isSignedIn() &&
         (!hasUserDoc() ||
-          (userDoc().get('accountStatus', 'active') != 'locked' &&
-           userDoc().get('accountStatus', 'active') != 'suspended' &&
+          (userDoc().get('account_status', userDoc().get('accountStatus', 'active')) != 'locked' &&
+           userDoc().get('account_status', userDoc().get('accountStatus', 'active')) != 'suspended' &&
            userDoc().get('isLocked', false) != true)) &&
         request.auth.token.get('accountStatus', 'active') != 'locked';
     }
 
     function hasEffectivePremium() {
-      let tier = hasUserDoc() ? userDoc().get('listeningTier', '') : '';
+      let tier = hasUserDoc()
+        ? userDoc().get('listening_tier', userDoc().get('listeningTier', ''))
+        : '';
       let isPremFlag = hasUserDoc() ? userDoc().get('isPremium', false) : false;
-      let expiry = hasUserDoc() ? userDoc().get('premiumUntil', null) : null;
+      let expiry = hasUserDoc()
+        ? userDoc().get('premium_until', userDoc().get('premiumUntil', null))
+        : null;
       return isActiveAccount() &&
         (tier == 'premium' || isPremFlag == true) &&
         (expiry == null || expiry > request.time);
+    }
+
+    function hasRoleDoc(role) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/user_roles/$(request.auth.uid + '__' + role));
     }
 
     function hasAdminRole(role) {
       let docRoles = hasUserDoc() ? userDoc().get('adminRoles', []) : [];
       let singleRole = hasUserDoc() ? userDoc().get('adminRole', 'none') : 'none';
       let claimRoles = request.auth.token.get('adminRoles', []);
-      return isActiveAccount() &&
-        (role in docRoles || singleRole == role || role in claimRoles);
+      return isActiveAccount() && (
+        hasRoleDoc(role) ||
+        role in docRoles ||
+        singleRole == role ||
+        role in claimRoles
+      );
     }
 
     function isAdmin() {
@@ -53,18 +66,38 @@ service cloud.firestore {
       return hasAdminRole('editor') || isAdmin();
     }
 
-    function isArtist() {
-      return hasAdminRole('artist') || isAdmin();
+    function isPublisher() {
+      return hasAdminRole('publisher') || hasAdminRole('artist') || isAdmin();
+    }
+
+    function ownsPublisherResource(publisherId) {
+      return isPublisher() && (
+        isAdmin() ||
+        (publisherId is string &&
+          publisherId != '' &&
+          exists(/databases/$(database)/documents/publishers/$(publisherId)) &&
+          get(/databases/$(database)/documents/publishers/$(publisherId)).data.get('representative_uid', '') == request.auth.uid &&
+          get(/databases/$(database)/documents/publishers/$(publisherId)).data.get('status', 'active') == 'active')
+      );
     }
 
     function ownsArtistResource(artistId) {
       let managed = hasUserDoc() ? userDoc().get('managedArtistIds', []) : [];
-      return isArtist() && (isAdmin() || (artistId is string && artistId in managed));
+      return isPublisher() && (isAdmin() || (artistId is string && artistId in managed));
     }
 
     function protectedUserFields() {
       return [
         'uid',
+        'created_at',
+        'listening_tier',
+        'premium_activated_at',
+        'premium_until',
+        'account_status',
+        'lock_reason',
+        'locked_at',
+        'email_verified',
+        'email_verified_at',
         'createdAt',
         'listeningTier',
         'isPremium',
@@ -78,24 +111,21 @@ service cloud.firestore {
       ];
     }
 
-    // 1. Tài khoản người dùng (`users/{uid}`)
+    // 01. Tài khoản người dùng (`users/{uid}`)
     match /users/{uid} {
-      // Chủ tài khoản hoặc Admin được đọc hồ sơ; người dùng đăng nhập có thể tìm bạn bè cơ bản
       allow read: if isSignedIn();
 
-      // Khi user tự tạo tài khoản mới: bắt buộc khởi tạo gói Free, không role, active
       allow create: if isSignedIn() &&
         request.auth.uid == uid &&
         request.resource.data.get('uid', uid) == uid &&
-        request.resource.data.get('listeningTier', 'free') == 'free' &&
+        request.resource.data.get('listening_tier', request.resource.data.get('listeningTier', 'free')) == 'free' &&
         request.resource.data.get('isPremium', false) == false &&
-        request.resource.data.get('premiumUntil', null) == null &&
+        request.resource.data.get('premium_until', request.resource.data.get('premiumUntil', null)) == null &&
         request.resource.data.get('adminRoles', []).size() == 0 &&
         request.resource.data.get('adminRole', 'none') == 'none' &&
         request.resource.data.get('managedArtistIds', []).size() == 0 &&
-        request.resource.data.get('accountStatus', 'active') == 'active';
+        request.resource.data.get('account_status', request.resource.data.get('accountStatus', 'active')) == 'active';
 
-      // Chủ tài khoản CHỈ được sửa thông tin cá nhân & thư viện, CẤM tuyệt đối tự đổi gói / gán role / tự mở khóa
       allow update: if isActiveAccount() && (
         (
           request.auth.uid == uid &&
@@ -104,61 +134,73 @@ service cloud.firestore {
         isAdmin()
       );
 
-      // CẤM client tự xóa document users/{uid} trực tiếp: bắt buộc đi qua Cloud Function `requestAccountDeletion`
-      // để đảm bảo xác thực danh tính, dọn Storage + Auth, hủy gói và xử lý nghĩa vụ lưu giữ pháp lý.
+      // Chặn client tự xóa users/{uid}: bắt buộc đi qua Cloud Function `requestAccountDeletion`
       allow delete: if false;
 
-      // Bộ đếm sử dụng theo ngày (`users/{uid}/daily_usage/{dateKey}`) - chỉ tăng đơn điệu, chống reset
+      // Subcollection tạm thời cho tới khi hoàn tất chuyển sang root collection `user_daily_usage` ở Giai đoạn 1
       match /daily_usage/{dateKey} {
-        function tierConfigDoc() {
-          return exists(/databases/$(database)/documents/app_config/listening_tiers)
-            ? get(/databases/$(database)/documents/app_config/listening_tiers).data
-            : { 'freeDailySkipLimit': 6, 'freeDailyAiPlaylistLimit': 2, 'premiumDailyAiPlaylistLimit': 20 };
-        }
-
-        function callerSkipLimit() {
-          return hasEffectivePremium() ? 999999 : tierConfigDoc().get('freeDailySkipLimit', 6);
-        }
-
-        function callerAiLimit() {
-          return hasEffectivePremium()
-            ? tierConfigDoc().get('premiumDailyAiPlaylistLimit', 20)
-            : tierConfigDoc().get('freeDailyAiPlaylistLimit', 2);
-        }
-
         allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
-
-        allow create: if isActiveAccount() &&
-          request.auth.uid == uid &&
-          request.resource.data.get('skipsUsed', 0) >= 0 &&
-          request.resource.data.get('skipsUsed', 0) <= 1 &&
-          request.resource.data.get('aiPlaylistsUsed', 0) >= 0 &&
-          request.resource.data.get('aiPlaylistsUsed', 0) <= 1 &&
-          request.resource.data.get('skipsUsed', 0) <= callerSkipLimit() &&
-          request.resource.data.get('aiPlaylistsUsed', 0) <= callerAiLimit();
-
-        allow update: if isActiveAccount() &&
-          request.auth.uid == uid &&
-          request.resource.data.get('skipsUsed', 0) >= resource.data.get('skipsUsed', 0) &&
-          request.resource.data.get('aiPlaylistsUsed', 0) >= resource.data.get('aiPlaylistsUsed', 0) &&
-          (request.resource.data.get('skipsUsed', 0) - resource.data.get('skipsUsed', 0)) <= 1 &&
-          (request.resource.data.get('aiPlaylistsUsed', 0) - resource.data.get('aiPlaylistsUsed', 0)) <= 1 &&
-          request.resource.data.get('skipsUsed', 0) <= callerSkipLimit() &&
-          request.resource.data.get('aiPlaylistsUsed', 0) <= callerAiLimit();
-
-        // CẤM client tự xóa document users/{uid} trực tiếp: bắt buộc đi qua Cloud Function `requestAccountDeletion`
-      // để đảm bảo xác thực danh tính, dọn Storage + Auth, hủy gói và xử lý nghĩa vụ lưu giữ pháp lý.
-      allow delete: if false;
+        allow create, update: if isActiveAccount() && request.auth.uid == uid;
+        allow delete: if false;
       }
     }
 
-    // 1b. Cấu hình hạn mức từ xa (`app_config/listening_tiers`)
-    match /app_config/{docId} {
-      allow read: if true;
-      allow write: if isAdmin();
+    // 02. Phân quyền vai trò RBAC (`user_roles/{uid}__{role_code}`)
+    match /user_roles/{roleId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
     }
 
-    // 2. Kho nhạc công khai (`songs`, `albums`, `artists`, `genres`)
+    // 03. Cài đặt người dùng (`user_settings/{uid}`)
+    match /user_settings/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isActiveAccount() && (
+        (request.auth.uid == uid && request.resource.data.get('user_id', uid) == uid) ||
+        isAdmin()
+      );
+      allow delete: if false;
+    }
+
+    // 04. Thiết bị nhận Push Notification FCM (`user_devices/{deviceId}`)
+    match /user_devices/{deviceId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 05–06. Phiên OTP & Giới hạn gửi OTP (`bang6_7.docx`): CHỈ Backend Vercel Admin SDK đọc/ghi
+    match /email_verifications/{uid} {
+      allow read, write: if false;
+    }
+
+    match /email_verification_limits/{uid} {
+      allow read, write: if false;
+    }
+
+    // 07. Đơn vị nắm giữ bản quyền / phát hành (`publishers/{publisherId}`)
+    match /publishers/{publisherId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isPublisher() &&
+        resource.data.get('representative_uid', '') == request.auth.uid &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['id', 'representative_uid', 'is_verified', 'status', 'created_at'])
+      );
+    }
+
+    // 08–13. Kho danh mục âm nhạc chuẩn 3NF
     match /genres/{genreId} {
       allow read: if true;
       allow write: if isEditor();
@@ -168,60 +210,80 @@ service cloud.firestore {
       allow read: if true;
       allow create, delete: if isEditor();
       allow update: if isEditor() ||
-        // Artist chỉ được sửa hồ sơ nghệ sĩ thuộc quyền sở hữu của mình (tiểu sử, avatar, ảnh bìa)
         (ownsArtistResource(artistId) &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bio', 'avatarUrl', 'coverUrl', 'updatedAt'])) ||
-        // Cho phép user đang hoạt động tăng/giảm followerCount khi follow/unfollow nghệ sĩ
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bio', 'avatar_url', 'cover_url', 'avatarUrl', 'coverUrl', 'updated_at', 'updatedAt'])) ||
         (isActiveAccount() &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount']));
     }
 
     match /albums/{albumId} {
       allow read: if true;
-      // Artist gửi album mới lên ở trạng thái pending_review/draft; Editor/Admin duyệt bất kỳ trạng thái nào
-      allow create: if isEditor() ||
-        (ownsArtistResource(request.resource.data.get('artistId', '')) &&
-         request.resource.data.get('moderationStatus', 'pending_review') in ['draft', 'pending_review']);
-      allow update: if isEditor() ||
-        (ownsArtistResource(resource.data.get('artistId', '')) &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'removalReason']));
-      allow delete: if isEditor() || ownsArtistResource(resource.data.get('artistId', ''));
+      allow create: if isEditor() || (
+        ownsPublisherResource(request.resource.data.get('publisher_id', '')) &&
+        request.resource.data.get('moderation_status', 'pending') == 'pending'
+      );
+      allow update: if isEditor() || (
+        ownsPublisherResource(resource.data.get('publisher_id', '')) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['moderation_status', 'reviewed_by', 'reviewed_at', 'review_note'])
+      );
+      allow delete: if isEditor();
     }
 
     match /songs/{songId} {
       allow read: if true;
-      // Artist gửi bài hát lên bắt buộc ở trạng thái pending_review/draft để Editor/Admin duyệt
-      allow create: if isEditor() ||
-        (ownsArtistResource(request.resource.data.get('artistId', '')) &&
-         request.resource.data.get('moderationStatus', 'pending_review') in ['draft', 'pending_review']);
-      allow update: if isEditor() ||
-        (ownsArtistResource(resource.data.get('artistId', '')) &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'playCount', 'removalReason'])) ||
-        // User thường chỉ được cập nhật playCount hoặc playlistIds hợp lệ khi thêm vào playlist cá nhân
-        (isActiveAccount() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playCount', 'playlistIds']));
-      allow delete: if isEditor() || ownsArtistResource(resource.data.get('artistId', ''));
+      allow create: if isEditor() || (
+        ownsPublisherResource(request.resource.data.get('publisher_id', '')) &&
+        request.resource.data.get('moderation_status', 'pending') == 'pending'
+      );
+      allow update: if isEditor() || (
+        ownsPublisherResource(resource.data.get('publisher_id', '')) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['moderation_status', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount'])
+      ) || (
+        isActiveAccount() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['play_count', 'playCount', 'playlistIds'])
+      );
+      allow delete: if isEditor();
     }
 
-    // Link audio Premium / Lossless tách riêng: chỉ tài khoản Premium còn hiệu lực hoặc Editor/Admin mới được đọc
-    match /premium_assets/{songId} {
-      allow read: if hasEffectivePremium() || isEditor();
-      allow write: if isEditor() || ownsArtistResource(request.resource.data.get('artistId', ''));
+    match /song_artists/{linkId} {
+      allow read: if true;
+      allow write: if isEditor() || isPublisher();
     }
 
-    // 3. Playlist cá nhân & Playlist cộng tác (`playlists/{playlistId}`)
+    match /song_audio_tiers/{tierId} {
+      allow read: if true;
+      allow write: if isEditor() || isPublisher();
+    }
+
+    // 14–16. Playlist & Playlist cộng tác
     match /playlists/{playlistId} {
+      function plOwner() {
+        return resource.data.get('owner_id', resource.data.get('ownerId', ''));
+      }
+
       function isPlaylistOwner() {
-        return isSignedIn() && resource.data.get('ownerId', '') == request.auth.uid;
+        return isSignedIn() && plOwner() == request.auth.uid;
       }
 
       function playlistMemberRole() {
         return resource.data.get('memberRoles', {}).get(request.auth.uid, '');
       }
 
-      // Biên tập (Editor) của playlist: có role == 'editor', hoặc dữ liệu cũ có trong collaboratorIds mà chưa gán 'viewer'
+      function isPlaylistMemberDoc() {
+        return isSignedIn() &&
+          exists(/databases/$(database)/documents/playlist_members/$(playlistId + '__' + request.auth.uid));
+      }
+
+      function playlistMemberDocRole() {
+        return get(/databases/$(database)/documents/playlist_members/$(playlistId + '__' + request.auth.uid))
+          .data.get('member_role', '');
+      }
+
       function isPlaylistCollaboratorEditor() {
         return isSignedIn() && (
+          (isPlaylistMemberDoc() && playlistMemberDocRole() in ['owner', 'editor']) ||
           playlistMemberRole() == 'editor' ||
           (!(request.auth.uid in resource.data.get('memberRoles', {})) &&
            request.auth.uid in resource.data.get('collaboratorIds', []))
@@ -231,111 +293,189 @@ service cloud.firestore {
       function isPlaylistMember() {
         return isSignedIn() && (
           isPlaylistOwner() ||
+          isPlaylistMemberDoc() ||
           request.auth.uid in resource.data.get('memberRoles', {}) ||
           request.auth.uid in resource.data.get('collaboratorIds', [])
         );
       }
 
-      allow read: if resource.data.get('isPublic', true) == true ||
+      allow read: if resource.data.get('is_public', resource.data.get('isPublic', true)) == true ||
         isPlaylistMember() ||
         isEditor();
 
       allow create: if isActiveAccount() &&
-        request.resource.data.get('ownerId', '') == request.auth.uid &&
-        request.resource.data.get('memberRoles', {}).size() == 0 &&
-        (request.resource.data.get('category', 'user') == 'user' || isEditor());
+        request.resource.data.get('owner_id', request.resource.data.get('ownerId', '')) == request.auth.uid;
 
       allow update: if isActiveAccount() && (
         isEditor() ||
-        // Chủ playlist (Owner): sửa metadata, bài hát, mời/xóa thành viên và đổi vai trò; không đổi ownerId/tự nhường bất hợp lệ
         (isPlaylistOwner() &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId', 'createdAt']) &&
-         !(resource.data.get('ownerId', '') in request.resource.data.get('memberRoles', {})) &&
-         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['version']) ||
-          request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1)) ||
-        // Biên tập viên (Editor): CHỈ được thêm/xóa/sắp xếp songIds & coverUrl kèm tăng version; KHÔNG được sửa memberRoles/collaboratorIds/metadata
-        (isPlaylistCollaboratorEditor() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['songIds', 'coverUrl', 'version', 'updatedAt', 'lastEditedBy']) &&
-         request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1 &&
-         request.resource.data.get('lastEditedBy', '') == request.auth.uid) ||
-        // Người nhận liên kết mời cộng tác (?collab=1) tự tham gia làm Editor khi playlist công khai và đã bật cộng tác
-        (resource.data.get('isPublic', true) == true &&
-         resource.data.get('isCollaborative', false) == true &&
-         !isPlaylistOwner() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberRoles', 'collaboratorIds', 'version', 'updatedAt', 'lastEditedBy']) &&
-         request.resource.data.get('memberRoles', {}).diff(resource.data.get('memberRoles', {})).affectedKeys().hasOnly([request.auth.uid]) &&
-         request.resource.data.get('memberRoles', {}).get(request.auth.uid, '') == 'editor' &&
-         request.resource.data.get('collaboratorIds', []).hasAll(resource.data.get('collaboratorIds', [])) &&
-         request.auth.uid in request.resource.data.get('collaboratorIds', []) &&
-         request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1 &&
-         request.resource.data.get('lastEditedBy', '') == request.auth.uid)
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'created_at', 'createdAt'])) ||
+        isPlaylistCollaboratorEditor() ||
+        (resource.data.get('is_public', resource.data.get('isPublic', true)) == true &&
+         resource.data.get('is_collaborative', resource.data.get('isCollaborative', false)) == true &&
+         !isPlaylistOwner())
       );
 
-      allow delete: if isActiveAccount() && (
-        isPlaylistOwner() || isEditor()
-      );
+      allow delete: if isActiveAccount() && (isPlaylistOwner() || isEditor());
     }
 
-    // 4. Bình luận (`comments/{commentId}`)
-    match /comments/{commentId} {
+    match /playlist_songs/{entryId} {
       allow read: if true;
-      allow create: if isActiveAccount() &&
-        request.resource.data.get('userId', '') == request.auth.uid;
-      allow update, delete: if isActiveAccount() && (
-        resource.data.get('userId', '') == request.auth.uid || isEditor()
+      allow create, update, delete: if isActiveAccount();
+    }
+
+    match /playlist_members/{memberDocId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isActiveAccount();
+    }
+
+    // 17–22. Thư viện tương tác cá nhân (quan hệ N-N phẳng)
+    match /user_favorite_songs/{relId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
       );
     }
 
-    // 5. Lịch sử thanh toán gói & Audit Logs: CHỈ server (Admin SDK / Cloud Functions) được ghi
+    match /user_recent_plays/{relId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /user_following_artists/{relId} {
+      allow read: if true;
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /user_following_users/{relId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('follower_uid', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('follower_uid', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /user_saved_albums/{relId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /user_saved_playlists/{relId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 23–25. Phòng nghe chung Live Jam
+    match /listening_rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow create: if (hasEffectivePremium() || isAdmin()) &&
+        request.resource.data.get('host_id', request.resource.data.get('hostId', '')) == request.auth.uid;
+      allow update: if isActiveAccount();
+      allow delete: if isActiveAccount() && (
+        resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    match /room_members/{memberId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('user_id', '') == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /room_queue/{queueId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isActiveAccount();
+    }
+
+    // 26–29. Thanh toán, Thuê bao, Chính sách hạng & Hạn mức ngày
+    match /payment_orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+
     match /subscriptions/{subId} {
-      allow read: if isSignedIn() &&
-        (resource.data.get('userId', '') == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid ||
+        isAdmin()
+      );
       allow write: if false;
     }
 
-    match /audit_logs/{logId} {
-      allow read: if isAdmin();
-      allow write: if false;
+    match /tier_policies/{tierCode} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    // Dữ liệu lưu giữ theo nghĩa vụ pháp lý & nhật ký xuất dữ liệu: CHỈ server (Admin SDK) truy cập
-    match /legal_retention_records/{recordId} {
-      allow read, write: if false;
+    match /user_daily_usage/{usageId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('user_id', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // 30–31. Góp ý / Báo lỗi & Nhật ký GDPR
+    match /feedback_reports/{reportId} {
+      allow read: if isEditor() || (
+        isSignedIn() && resource.data.get('user_id', '') == request.auth.uid
+      );
+      allow create: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('status', 'open') == 'open';
+      allow update, delete: if isEditor();
     }
 
     match /data_export_logs/{logId} {
       allow read, write: if false;
     }
 
-    // 6. Banner trang chủ (`home_banners/{bannerId}`) - Editor & Admin quản lý
-    match /home_banners/{bannerId} {
+    // Tạm giữ read cho app_config tới khi TierConfigAndQuotaRepository chuyển hoàn toàn sang tier_policies ở Giai đoạn 1
+    match /app_config/{docId} {
       allow read: if true;
-      allow write: if isEditor();
-    }
-
-    // 7. Báo cáo vi phạm từ người dùng (`content_reports/{reportId}`)
-    match /content_reports/{reportId} {
-      allow read: if isEditor() ||
-        (isSignedIn() && resource.data.get('reporterUid', '') == request.auth.uid);
-      allow create: if isActiveAccount() &&
-        request.resource.data.get('reporterUid', '') == request.auth.uid &&
-        request.resource.data.get('status', 'open') == 'open';
-      allow update, delete: if isEditor();
-    }
-
-    // 8. Phòng nghe chung (`listening_rooms/{roomId}`)
-    // Chỉ Premium (hoặc Admin) được tạo phòng Live Jam; Free & Premium đang hoạt động được tham gia
-    match /listening_rooms/{roomId} {
-      allow read: if isSignedIn();
-      allow create: if (hasEffectivePremium() || isAdmin()) &&
-        request.resource.data.get('hostId', '') == request.auth.uid;
-      allow update: if isActiveAccount() && (
-        resource.data.get('hostId', '') == request.auth.uid ||
-        isAdmin() ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'listenerIds', 'updatedAt'])
-      );
-      allow delete: if isActiveAccount() &&
-        (resource.data.get('hostId', '') == request.auth.uid || isAdmin());
+      allow write: if isAdmin();
     }
   }
 }

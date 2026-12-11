@@ -11,5 +11,6 @@ data class Artist(
     val coverUrl: String = "",
     val bio: String = "",
     val followerCount: Long = 0L,
-    val isVerified: Boolean = false
+    val isVerified: Boolean = false,
+    val updatedAt: Long = 0L
 )

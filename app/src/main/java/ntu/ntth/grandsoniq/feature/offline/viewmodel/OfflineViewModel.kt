@@ -18,12 +18,12 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
-import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import java.io.File
@@ -40,7 +40,7 @@ class OfflineViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val playbackController: PlaybackController,
     private val billingRepository: BillingRepository,
-    private val libraryRepository: LibraryRepository
+    private val catalogHydrator: CatalogHydrator
 ) : ViewModel() {
 
     private val showQualityDialog = MutableStateFlow(false)
@@ -130,7 +130,7 @@ class OfflineViewModel @Inject constructor(
         val currentList = uiState.value.downloadedSongs
         viewModelScope.launch {
             val streamSongs = if (networkMonitor.currentStatus().isOnline) {
-                runCatching { libraryRepository.loadSongsByIds(currentList.map { it.songId }) }
+                runCatching { catalogHydrator.fetchApprovedSongsByIds(currentList.map { it.songId }) }
                     .getOrDefault(emptyList())
                     .associateBy { it.id }
             } else emptyMap()

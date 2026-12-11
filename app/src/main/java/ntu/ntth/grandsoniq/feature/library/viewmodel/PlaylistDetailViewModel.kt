@@ -21,6 +21,7 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
+import ntu.ntth.grandsoniq.feature.library.data.PlaylistRepository
 import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
@@ -30,6 +31,7 @@ import javax.inject.Inject
 class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
+    private val playlistRepository: PlaylistRepository,
     private val playbackController: PlaybackController,
     private val offlineMusic: OfflineMusicRepository,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
@@ -67,7 +69,7 @@ class PlaylistDetailViewModel @Inject constructor(
         observeJob = viewModelScope.launch {
             if (isCollabInvite && !joinHandled) {
                 joinHandled = true
-                val joined = runCatching { repository.joinCollaborativePlaylistIfEligible(id) }
+                val joined = runCatching { playlistRepository.joinCollaborativePlaylistIfEligible(id) }
                     .getOrDefault(false)
                 if (joined) {
                     _uiState.update {
@@ -75,7 +77,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     }
                 }
             }
-            repository.observePlaylistDetail(id)
+            playlistRepository.observePlaylistDetail(id)
                 .catch { err ->
                     _uiState.update {
                         it.copy(
@@ -85,7 +87,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     }
                 }
                 .collect { data ->
-                    val uid = repository.currentUid()
+                    val uid = playlistRepository.currentUid()
                     val role = PlaylistPermissionChecker.resolveRole(data.playlist, uid)
                     val isOwner = role == PlaylistRole.OWNER
                     val canEditSongs = PlaylistPermissionChecker.canPerform(
@@ -268,7 +270,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         val id = state.playlist.id
         if (id.isBlank()) return
-        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
+        val uid = state.currentUserUid.ifBlank { playlistRepository.currentUid() }
         if (!PlaylistPermissionChecker.canChangeMemberRole(state.playlist, uid, memberUid, newRole)) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền thay đổi vai trò thành viên")
@@ -276,7 +278,7 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            runCatching { repository.updateMemberRole(id, memberUid, newRole) }
+            runCatching { playlistRepository.updateMemberRole(id, memberUid, newRole) }
                 .onSuccess {
                     _uiState.update {
                         it.copy(feedbackMessage = "Đã cập nhật vai trò thành ${newRole.displayNameVi}")
@@ -294,7 +296,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         val id = state.playlist.id
         if (id.isBlank()) return
-        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
+        val uid = state.currentUserUid.ifBlank { playlistRepository.currentUid() }
         if (!PlaylistPermissionChecker.canRemoveMember(state.playlist, uid, memberUid)) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa thành viên")
@@ -302,7 +304,7 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            runCatching { repository.removeMember(id, memberUid) }
+            runCatching { playlistRepository.removeMember(id, memberUid) }
                 .onSuccess {
                     _uiState.update {
                         it.copy(feedbackMessage = "Đã xóa thành viên khỏi playlist")
@@ -377,7 +379,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val nextPublic = !pl.isPublic
         viewModelScope.launch {
             runCatching {
-                repository.updatePlaylist(
+                playlistRepository.updatePlaylist(
                     playlistId = pl.id,
                     name = pl.name,
                     description = pl.description,
@@ -411,7 +413,7 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(playlist = it.playlist.copy(isCollaborative = enabled)) }
         viewModelScope.launch {
             runCatching {
-                repository.updatePlaylist(
+                playlistRepository.updatePlaylist(
                     playlistId = pl.id,
                     name = pl.name,
                     description = pl.description,
@@ -486,7 +488,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 }
 
                 runCatching {
-                    repository.updatePlaylist(
+                    playlistRepository.updatePlaylist(
                         playlistId = id,
                         name = trimmedName,
                         description = description,
@@ -571,7 +573,7 @@ class PlaylistDetailViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                runCatching { repository.addSongToPlaylist(id, song) }
+                runCatching { playlistRepository.addSongToPlaylist(id, song) }
                     .onSuccess {
                         _uiState.update { current ->
                             current.copy(feedbackMessage = "Đã thêm \"${song.title}\" vào playlist")
@@ -609,7 +611,7 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            runCatching { repository.removeSongFromPlaylist(id, song.id) }
+            runCatching { playlistRepository.removeSongFromPlaylist(id, song.id) }
                 .onSuccess {
                     _uiState.update { current ->
                         current.copy(feedbackMessage = "Đã xóa \"${song.title}\" khỏi playlist")
@@ -665,7 +667,7 @@ class PlaylistDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             runCatching {
-                repository.reorderSongsInPlaylist(
+                playlistRepository.reorderSongsInPlaylist(
                     playlistId = state.playlist.id,
                     reorderedSongIds = newOrderIds,
                     expectedVersion = expectedVersion
@@ -707,7 +709,7 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            runCatching { repository.deletePlaylist(id) }
+            runCatching { playlistRepository.deletePlaylist(id) }
                 .onSuccess {
                     _uiState.update { it.copy(showDeleteConfirmDialog = false, isDeleted = true) }
                 }

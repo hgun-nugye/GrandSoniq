@@ -29,7 +29,13 @@ data class User(
     val lockReason: String = "",
     val lockedAt: Long? = null,
     val settings: UserSettings = UserSettings(),
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val emailVerified: Boolean = false,
+    val emailVerifiedAt: Long? = null,
+    val gender: String = "unspecified",
+    val birthDate: String? = null,
+    val onboardingStatus: String = "pending",
+    val premiumActivatedAt: Long? = null
 ) {
     /** Hợp nhất nghệ sĩ yêu thích đã chọn khi đăng ký và nghệ sĩ đang theo dõi. */
     val preferredArtistIds: List<String>
@@ -37,10 +43,15 @@ data class User(
 }
 
 /**
- * Cấu hình đồng bộ của người dùng (`users.settings`).
+ * Cấu hình đồng bộ của người dùng (Firestore collection: `user_settings`, 9 cột 3NF).
  */
 data class UserSettings(
     val audioQuality: String = "high",
     val wifiOnlyDownload: Boolean = true,
-    val dataSaver: Boolean = false
+    val dataSaver: Boolean = false,
+    val notifAccountSecurity: Boolean = true,
+    val notifNewReleases: Boolean = true,
+    val notifPremiumUpdates: Boolean = true,
+    val notifSystemAnnouncements: Boolean = true,
+    val updatedAt: Long = 0L
 )
