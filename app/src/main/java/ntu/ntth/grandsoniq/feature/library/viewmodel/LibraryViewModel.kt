@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
@@ -33,7 +34,8 @@ class LibraryViewModel @Inject constructor(
     private val userPreferences: UserPreferences,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -50,9 +52,21 @@ class LibraryViewModel @Inject constructor(
         observeLocalPermissionPrefs()
         observeOfflineDownloads()
         observeNetworkChanges()
+        observeDeletedPlaylists()
         refresh()
         if (localMusicScanner.hasPermission()) {
             scanLocalMusic(showFeedback = false)
+        }
+    }
+
+    private fun observeDeletedPlaylists() {
+        viewModelScope.launch {
+            playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                _uiState.update { state ->
+                    if (state.playlists.none { it.id == deletedId }) state
+                    else state.copy(playlists = state.playlists.filterNot { it.id == deletedId })
+                }
+            }
         }
     }
 

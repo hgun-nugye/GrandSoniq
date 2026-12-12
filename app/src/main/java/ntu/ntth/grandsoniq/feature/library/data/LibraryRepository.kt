@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,8 +20,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
+import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
@@ -89,7 +93,9 @@ data class ProfileOverviewData(
 class LibraryRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val catalogCacheStore: CatalogCacheStore,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) {
     fun currentUid(): String = auth.currentUser?.uid.orEmpty()
 
@@ -185,10 +191,12 @@ class LibraryRepository @Inject constructor(
         val hydratedPlaylists = hydratePlaylists(
             (directPlaylists.values + extraPlaylists).distinctBy { it.id }
         ).filter { playlist ->
-            playlist.ownerId == uid ||
-                playlist.collaboratorIds.contains(uid) ||
-                playlist.memberRoles.containsKey(uid) ||
-                savedPlaylistIds.contains(playlist.id)
+            !playlistSyncCoordinator.isDeleted(playlist.id) && (
+                playlist.ownerId == uid ||
+                    playlist.collaboratorIds.contains(uid) ||
+                    playlist.memberRoles.containsKey(uid) ||
+                    savedPlaylistIds.contains(playlist.id)
+                )
         }.sortedWith(
             compareByDescending<Playlist> { it.ownerId == uid || it.collaboratorIds.contains(uid) || it.memberRoles.containsKey(uid) }
                 .thenByDescending { it.createdAt }
@@ -218,6 +226,9 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun loadPlaylistDetail(playlistId: String): PlaylistDetailData = coroutineScope {
+        if (playlistSyncCoordinator.isDeleted(playlistId)) {
+            throw IllegalStateException("Playlist đã bị xóa")
+        }
         val uid = currentUid()
         val rawPlaylistDeferred = async {
             firestore.collection(COL_PLAYLISTS).document(playlistId).get().await().toPlaylistSafe()
@@ -669,7 +680,8 @@ class LibraryRepository @Inject constructor(
             (playlistsSnakeDeferred.await() + playlistsLegacyDeferred.await()).distinctBy { it.id }
         )
         val relatedPlaylists = hydratedPlaylists.filter { pl ->
-            pl.ownerId == artistId || pl.songIds.any { it in artistSongIds }
+            !playlistSyncCoordinator.isDeleted(pl.id) &&
+                (pl.ownerId == artistId || pl.songIds.any { it in artistSongIds })
         }
 
         val isFollowing = (followingDeferred?.await() == true) || user.preferredArtistIds.contains(artistId)
@@ -772,35 +784,53 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun deletePlaylist(playlistId: String) {
+        val cleanId = playlistId.trim()
+        require(cleanId.isNotBlank()) { "Thiếu mã playlist" }
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
-        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+        if (uid.isBlank()) throw IllegalStateException("Bạn cần đăng nhập để xóa playlist")
+
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(cleanId)
+        val rawPlaylist = runCatching { playlistRef.get(Source.SERVER).await() }.getOrNull()?.toPlaylistSafe()
+            ?: playlistRef.get().await().toPlaylistSafe()
             ?: throw IllegalStateException("Không tìm thấy playlist")
-        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val memberRolesMap = loadMemberRolesMap(cleanId)
         val playlist = rawPlaylist.withMergedMemberRoles(memberRolesMap)
-        val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        if (!canPlatformModerate) {
+
+        val isAdmin = PermissionChecker.hasAdminRole(user, AdminRole.ADMIN)
+        val canModerateSystemPlaylist = !playlist.isPersonalUserPlaylist &&
+            PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
+        // Playlist cá nhân chỉ chủ sở hữu (hoặc Admin) mới được phép xóa để tránh ảnh hưởng playlist người khác.
+        if (!isAdmin && !canModerateSystemPlaylist) {
             PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.DELETE_PLAYLIST)
         }
 
+        // Xóa document gốc trên Firestore trước để tránh lỗi phân quyền dọn liên kết của người dùng khác làm hủy việc xóa playlist.
+        playlistRef.delete().await()
+
+        // Dọn cache & phát tín hiệu cập nhật ngay cho mọi màn hình (Khám phá, Tìm kiếm, Trang chủ, Thư viện).
+        runCatching { catalogCacheStore.removePlaylistFromCache(cleanId) }
+        playlistSyncCoordinator.notifyPlaylistDeleted(cleanId)
+
+        // Dọn dẹp best-effort các bảng quan hệ liên kết.
         val songLinks = runCatching {
-            firestore.collection(COL_PLAYLIST_SONGS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
+            firestore.collection(COL_PLAYLIST_SONGS).whereEqualTo(FIELD_PLAYLIST_ID, cleanId).get().await().documents
         }.getOrDefault(emptyList())
         val memberLinks = runCatching {
-            firestore.collection(COL_PLAYLIST_MEMBERS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
-        }.getOrDefault(emptyList())
-        val savedLinks = runCatching {
-            firestore.collection(COL_USER_SAVED_PLAYLISTS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
+            firestore.collection(COL_PLAYLIST_MEMBERS).whereEqualTo(FIELD_PLAYLIST_ID, cleanId).get().await().documents
         }.getOrDefault(emptyList())
 
-        val allToDelete = (songLinks + memberLinks + savedLinks).map { it.reference }
-        allToDelete.chunked(400).forEach { chunk ->
-            val batch = firestore.batch()
-            chunk.forEach { batch.delete(it) }
-            batch.commit().await()
+        val ownSavedRef = firestore.collection(COL_USER_SAVED_PLAYLISTS).document(compositeId(uid, cleanId))
+        runCatching { ownSavedRef.delete().await() }
+
+        val relatedRefs = (songLinks + memberLinks).map { it.reference }
+        relatedRefs.chunked(400).forEach { chunk ->
+            runCatching {
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
         }
-        playlistRef.delete().await()
     }
 
     suspend fun addSongToPlaylist(playlistId: String, song: Song) {

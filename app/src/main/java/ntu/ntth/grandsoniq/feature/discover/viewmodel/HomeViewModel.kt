@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -27,7 +28,8 @@ internal class HomeViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val offlineRepository: OfflineRepository,
     private val authRepository: AuthRepository,
-    private val musicDnaRepository: MusicDnaRepository
+    private val musicDnaRepository: MusicDnaRepository,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
     var state by mutableStateOf(HomeUiState())
         private set
@@ -38,7 +40,18 @@ internal class HomeViewModel @Inject constructor(
         observeDownloads()
         observePersonalization()
         observeNetworkChanges()
+        observeDeletedPlaylists()
         reload()
+    }
+
+    private fun observeDeletedPlaylists() {
+        viewModelScope.launch {
+            playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                if (state.playlists.any { it.id == deletedId }) {
+                    state = state.copy(playlists = state.playlists.filterNot { it.id == deletedId })
+                }
+            }
+        }
     }
 
     private fun observePersonalization() {
@@ -112,7 +125,7 @@ internal class HomeViewModel @Inject constructor(
                     songs = cached.songs,
                     albums = cached.albums,
                     artists = cached.artists,
-                    playlists = cached.playlists,
+                    playlists = cached.playlists.filterNot { playlistSyncCoordinator.isDeleted(it.id) },
                     errorCodes = emptyList(),
                     errorMessage = null,
                     isOfflineEmpty = false,
@@ -147,7 +160,7 @@ internal class HomeViewModel @Inject constructor(
                         songs = fresh.songs,
                         albums = fresh.albums,
                         artists = fresh.artists,
-                        playlists = fresh.playlists,
+                        playlists = fresh.playlists.filterNot { playlistSyncCoordinator.isDeleted(it.id) },
                         errorCodes = emptyList(),
                         errorMessage = null,
                         isOfflineEmpty = false,

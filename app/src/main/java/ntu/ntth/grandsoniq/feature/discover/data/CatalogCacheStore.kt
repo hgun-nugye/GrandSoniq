@@ -86,6 +86,15 @@ class CatalogCacheStore @Inject constructor(
         upsertPayload(KEY_DISCOVER_GENRES_SHOWCASE, CatalogCacheCodec.encodeGenreShowcase(genres), updatedAt)
     }
 
+    suspend fun removePlaylistFromCache(playlistId: String) = withContext(Dispatchers.IO) {
+        val cleanId = playlistId.trim()
+        if (cleanId.isBlank()) return@withContext
+        val existing = readList(KEY_HOME_PLAYLISTS, CatalogCacheCodec::decodePlaylists)
+        if (existing.none { it.id == cleanId }) return@withContext
+        val filtered = existing.filterNot { it.id == cleanId }
+        upsertPayload(KEY_HOME_PLAYLISTS, CatalogCacheCodec.encodePlaylists(filtered), System.currentTimeMillis())
+    }
+
     private suspend fun <T> readList(
         key: String,
         decode: (String) -> List<T>

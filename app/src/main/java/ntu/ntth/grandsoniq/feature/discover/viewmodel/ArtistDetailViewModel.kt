@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
@@ -26,7 +27,8 @@ class ArtistDetailViewModel @Inject constructor(
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
-    private val offlineMusic: OfflineMusicRepository
+    private val offlineMusic: OfflineMusicRepository,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
 
     private val artistId: String = savedStateHandle.get<String>("artistId").orEmpty()
@@ -44,6 +46,14 @@ class ArtistDetailViewModel @Inject constructor(
                 .collect { ids ->
                     _uiState.update { it.copy(downloadedSongIds = ids) }
                 }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                _uiState.update { state ->
+                    if (state.relatedPlaylists.none { it.id == deletedId }) state
+                    else state.copy(relatedPlaylists = state.relatedPlaylists.filterNot { it.id == deletedId })
+                }
+            }
         }
         if (artistId.isNotBlank()) {
             load(artistId)

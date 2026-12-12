@@ -350,7 +350,11 @@ service cloud.firestore {
          !isPlaylistOwner())
       );
 
-      allow delete: if isActiveAccount() && (isPlaylistOwner() || isEditor());
+      allow delete: if isActiveAccount() && (
+        isPlaylistOwner() ||
+        isAdmin() ||
+        (resource.data.get('category', 'user') != 'user' && isEditor())
+      );
     }
 
     match /playlist_songs/{docId} {

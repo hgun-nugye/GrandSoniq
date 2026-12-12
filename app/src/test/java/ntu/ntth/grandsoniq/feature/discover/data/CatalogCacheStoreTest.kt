@@ -123,4 +123,18 @@ class CatalogCacheStoreTest {
         store.saveSongs(CatalogCacheStore.KEY_DISCOVER_CHART, listOf(chartSong))
         assertEquals(listOf(chartSong), store.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART))
     }
+
+    @Test
+    fun `removePlaylistFromCache removes deleted playlist without touching remaining items`() = runBlocking {
+        val dao = FakeCachedFeedDao()
+        val store = CatalogCacheStore(dao)
+        val p1 = Playlist(id = "pl_keep", name = "Keep", category = "editorial", isPublic = true)
+        val p2 = Playlist(id = "pl_del", name = "Delete Me", category = "editorial", isPublic = true)
+
+        store.saveHomeSnapshot(HomeCatalogSnapshot(playlists = listOf(p1, p2)))
+        store.removePlaylistFromCache("pl_del")
+
+        val restored = store.readHomeSnapshot()
+        assertEquals(listOf(p1), restored?.playlists)
+    }
 }
