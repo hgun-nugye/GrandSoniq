@@ -1,8 +1,10 @@
 package ntu.ntth.grandsoniq.core.common
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,7 +17,12 @@ class PlaylistSyncCoordinatorTest {
         val coordinator = PlaylistSyncCoordinator()
         assertFalse(coordinator.isDeleted("pl_1"))
 
-        val eventDeferred = async { coordinator.deletedPlaylistEvents.first() }
+        // Start collection eagerly before emitting because deletedPlaylistEvents has replay = 0.
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(2_000L) {
+                coordinator.deletedPlaylistEvents.first()
+            }
+        }
         coordinator.notifyPlaylistDeleted(" pl_1 ")
 
         assertTrue(coordinator.isDeleted("pl_1"))
