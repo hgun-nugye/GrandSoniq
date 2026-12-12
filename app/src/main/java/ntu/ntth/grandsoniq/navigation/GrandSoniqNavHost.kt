@@ -68,6 +68,8 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.homeBackdrop
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
 import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
@@ -460,10 +462,11 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
-        val backdrop = if (currentRoute == AppDestination.PremiumManagement.route) {
-            Modifier.premiumManagementBackdrop()
-        } else {
-            Modifier.background(Color(0xFF101311))
+        val isHome = currentRoute == AppDestination.Home.route
+        val backdrop = when {
+            isHome -> Modifier.homeBackdrop()
+            currentRoute == AppDestination.PremiumManagement.route -> Modifier.premiumManagementBackdrop()
+            else -> Modifier.background(Color(0xFF101311))
         }
         SharedTransitionLayout(
             modifier = Modifier
@@ -471,10 +474,11 @@ internal fun GrandSoniqNavHost(
                 .then(backdrop)
                 .safeDrawingPadding()
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            PlayerDockLayout(overlay = isHome, content = {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
         if (!isFullScreenPlayerRoute) {
             SpotifyOfflineBanner(
                 isOnline = playerUiState.isOnline,
@@ -859,11 +863,15 @@ internal fun GrandSoniqNavHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = if (isHome) {
+                            if (playbackSnapshot.currentSong != null) 142.dp else 74.dp
+                        } else 8.dp)
                 )
             }
         }
-
+                }
+            }, dock = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
         var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
         if (playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
@@ -879,6 +887,7 @@ internal fun GrandSoniqNavHost(
             lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
+                    homeStyle = isHome,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
                     onTogglePlayPause = playbackController::togglePlayPause,
@@ -904,6 +913,7 @@ internal fun GrandSoniqNavHost(
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = AvailableTabs,
+                homeStyle = isHome,
                 onTabSelected = { tab ->
                     if (tab == MainTab.Friends && accountUid == null) {
                         askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
@@ -923,7 +933,8 @@ internal fun GrandSoniqNavHost(
                 }
             )
         }
-            }
+                }
+            })
         }
     }
 

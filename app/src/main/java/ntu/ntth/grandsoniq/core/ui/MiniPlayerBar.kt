@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -14,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -22,14 +24,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.rounded.MusicNote
@@ -48,16 +51,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
@@ -92,8 +106,17 @@ fun MiniPlayerBar(
     onPrevious: () -> Unit = {},
     onDismiss: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    homeStyle: Boolean = false
 ) {
+    val shape = if (homeStyle) CircleShape else RoundedCornerShape(14.dp)
+    val homeColor = if (homeStyle) {
+        val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
+        remember(cover) {
+            if (cover == HomeDesign.PlayerDefault) cover else accessiblePlayerColor(cover.toArgb())
+        }
+    } else HomeDesign.PlayerDefault
+    val animatedColor by animateColorAsState(homeColor, tween(400), label = "Home player artwork color")
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val horizontalThresholdPx = with(density) { 68.dp.toPx() }
@@ -123,7 +146,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
     ) {
         val showPrevHint = offsetX.value > 18f
         val showNextHint = offsetX.value < -18f
@@ -174,8 +197,14 @@ fun MiniPlayerBar(
                 .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                 .graphicsLayer { alpha = contentAlpha.value }
                 .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
-                .clip(RoundedCornerShape(14.dp))
-                .background(GrandSoniqPanel)
+                .clip(shape)
+                .then(if (homeStyle) Modifier.drawWithCache {
+                    val base = animatedColor
+                    val brush = Brush.linearGradient(
+                        listOf(base, lerp(base, Color.Black, 0.62f)), end = Offset(size.width, size.height)
+                    )
+                    onDrawBehind { drawRect(brush) }
+                }.border(1.dp, Color.White.copy(alpha = 0.16f), shape) else Modifier.background(GrandSoniqPanel))
                 .pointerInput(Unit) {
                     var dragAxis = MiniPlayerDragAxis.NONE
                     detectDragGestures(
@@ -267,10 +296,13 @@ fun MiniPlayerBar(
                 }
                 .clickable(onClick = onClick)
         ) {
+            val controls = if (homeStyle) homePlayerAccent(animatedColor) else GrandSoniqAccent
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().then(
+                    if (homeStyle) Modifier.heightIn(min = HomeDesign.PlayerHeight - 3.dp)
+                        .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+                    else Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -294,20 +326,21 @@ fun MiniPlayerBar(
                         GrandSoniqArtwork(
                             url = activeSong.coverUrl,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(if (homeStyle) 48.dp else 40.dp)
                                 .sharedPlayerArtwork(
                                     songId = activeSong.id,
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedVisibilityScope = animatedVisibilityScope
                                 ),
-                            shape = RoundedCornerShape(7.dp),
+                            shape = if (homeStyle) CircleShape else RoundedCornerShape(7.dp),
                             fallbackIcon = Icons.Rounded.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = activeSong.title,
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 14.sp,
+                                color = if (homeStyle) HomeDesign.Text else GrandSoniqTextPrimary,
+                                fontSize = if (homeStyle) 15.sp else 14.sp,
+                                lineHeight = if (homeStyle) 19.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -322,8 +355,9 @@ fun MiniPlayerBar(
                             if (artistDisplay.isNotBlank()) {
                                 Text(
                                     text = artistDisplay,
-                                    color = GrandSoniqTextMuted,
+                                    color = if (homeStyle) HomeDesign.Text.copy(alpha = 0.90f) else GrandSoniqTextMuted,
                                     fontSize = 12.sp,
+                                    lineHeight = if (homeStyle) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.sharedPlayerArtist(
@@ -337,12 +371,21 @@ fun MiniPlayerBar(
                     }
                 }
                 IconButton(onClick = onTogglePlayPause) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                        tint = GrandSoniqTextPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    if (isPlaying) {
+                        Icon(
+                            imageVector = Icons.Filled.Pause,
+                            contentDescription = "Tạm dừng",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_play),
+                            contentDescription = "Phát",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
                 IconButton(onClick = {
                     slideDirection = 1
@@ -351,7 +394,7 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = "Bài tiếp theo",
-                        tint = GrandSoniqTextPrimary,
+                        tint = if (homeStyle) HomeDesign.Text else GrandSoniqTextPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -359,18 +402,39 @@ fun MiniPlayerBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(GrandSoniqDivider)
+                    .padding(horizontal = if (homeStyle) 32.dp else 0.dp)
+                    .height(if (homeStyle) 3.dp else 2.5.dp)
+                    .then(if (homeStyle) Modifier.clip(CircleShape) else Modifier)
+                    .background(if (homeStyle) Color.White.copy(alpha = 0.12f) else GrandSoniqDivider)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .height(2.5.dp)
-                        .background(GrandSoniqAccent)
+                        .height(if (homeStyle) 3.dp else 2.5.dp)
+                        .background(controls)
                 )
             }
         }
     }
+}
+
+private fun accessiblePlayerColor(argb: Int): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(argb, hsl)
+    hsl[1] *= 0.72f
+    hsl[2] = hsl[2].coerceAtMost(0.42f)
+    var result = Color(ColorUtils.HSLToColor(hsl))
+    while (result.luminance() > 0.105f) {
+        result = lerp(result, Color.Black, 0.12f)
+    }
+    return result
+}
+
+private fun homePlayerAccent(background: Color): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(background.toArgb(), hsl)
+    val nearLime = hsl[0] in 65f..105f && hsl[1] >= 0.28f
+    return if (nearLime || background.luminance() > 0.15f) Color.White else HomeDesign.Lime
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF111514)

@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,12 +109,34 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.DpOffset
+import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -167,8 +190,9 @@ fun PlayerRoute(
     }
 
     LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
-        val activeSong = state.currentSong
-        if (showArtistsSheet && activeSong != null) {
+        val activeSong = state.currentSong ?: return@LaunchedEffect
+        val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
+        if (!alreadyLoading && (showArtistsSheet || activeSong.resolvedArtistIds().isNotEmpty())) {
             viewModel.loadArtistsForSong(activeSong)
         }
     }
@@ -210,6 +234,7 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
+            onToggleFollowArtist = viewModel::toggleFollowArtist,
             onDismissError = viewModel::clearError,
             onOpenLyricCard = { showLyricCardSheet = true },
             sharedTransitionScope = sharedTransitionScope,
@@ -401,6 +426,7 @@ fun PlayerRoute(
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerScreen(
@@ -425,30 +451,36 @@ fun PlayerScreen(
     onDismissError: () -> Unit = {},
     onOpenLyricCard: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    onToggleFollowArtist: ((Artist) -> Unit)? = null
 ) {
     val song = state.currentSong
-    val backgroundBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                GrandSoniqBackgroundGlow,
-                GrandSoniqBackground,
-                GrandSoniqBackground
-            )
-        )
-    }
-
+    val cover = rememberCoverColor(song, PlayerDesign.DefaultBase)
+    val targetColor = remember(cover) { readableLyricsColor(cover) }
+    val base by animateColorAsState(targetColor, tween(360), label = "Now Playing cover color")
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = modifier.fillMaxSize()
             .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
-            .background(backgroundBrush)
+            .drawWithCache {
+                val coverHeight = (size.width - (PlayerDesign.Gutter * 2).toPx()).coerceAtLeast(0f)
+                val fadeStart = 76.dp.toPx() + coverHeight * 0.75f
+                val fadeEnd = maxOf(size.height, fadeStart + 160.dp.toPx())
+                val holdFraction = fadeStart / fadeEnd
+                val brush = Brush.verticalGradient(
+                    0f to lerp(base, Color.Black, 0.12f),
+                    holdFraction to lerp(base, Color.Black, 0.18f),
+                    (holdFraction + (1f - holdFraction) * 0.65f) to lerp(base, Color.Black, 0.56f),
+                    1f to lerp(base, Color.Black, 0.86f),
+                    endY = fadeEnd
+                )
+                onDrawBehind { drawRect(brush) }
+            }
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(bottom = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         PlayerTopBar(
-            sourceTitle = state.sourceTitle,
+            songTitle = song?.title.orEmpty(),
             hasSong = song != null,
             onCollapse = onCollapse,
             onOpenMenu = onOpenMenu
@@ -471,14 +503,15 @@ fun PlayerScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = GrandSoniqError.copy(alpha = 0.16f),
+                color = Color.Black.copy(alpha = 0.50f),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = PlayerDesign.CardMargin)
                     .clickable(onClick = onDismissError)
             ) {
                 Text(
                     text = visibleError,
-                    color = GrandSoniqError,
+                    color = Color.White,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
@@ -495,101 +528,78 @@ fun PlayerScreen(
             return
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
         GrandSoniqArtwork(
             url = song.coverUrl,
-            modifier = Modifier
-                .fillMaxWidth(0.88f)
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                .padding(horizontal = PlayerDesign.Gutter)
                 .aspectRatio(1f)
-                .sharedPlayerArtwork(
-                    songId = song.id,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
+                .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
+                .dropShadow(
+                    PlayerDesign.CoverShape,
+                    Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
                 ),
-            shape = RoundedCornerShape(20.dp),
+            shape = PlayerDesign.CoverShape,
             fallbackIcon = Icons.Rounded.MusicNote,
             iconSizeFraction = 0.34f
         )
 
-        Spacer(modifier = Modifier.height(22.dp))
+        val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
+        val artists = remember(song, loadedArtists) {
+            PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
+                .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" }
+        }
+        val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" }
+            .ifEmpty { artists.map { it.name } }.joinToString(", ")
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.sharedPlayerTitle(
-                        songId = song.id,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope
-                    )
+                    modifier = Modifier.testTag("player_song_title")
+                        .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                val displayArtistName = song.artistName
-                    .ifBlank { song.resolvedArtistNames().joinToString(", ") }
-                    .ifBlank { "Nghệ sĩ" }
-                val hasClickableArtists = song.resolvedArtistIds().isNotEmpty() ||
-                    song.resolvedArtistNames().isNotEmpty() ||
-                    song.artistName.isNotBlank()
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (hasClickableArtists) {
-                        Modifier
+                if (displayArtists.isNotBlank()) {
+                    Box(
+                        Modifier.padding(top = 4.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenArtists)
-                            .padding(vertical = 2.dp)
-                            .testTag("player_artist_line")
-                    } else {
-                        Modifier.testTag("player_artist_line")
-                    }
-                ) {
-                    Text(
-                        text = displayArtistName,
-                        color = GrandSoniqTextMuted,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .sharedPlayerArtist(
-                                songId = song.id,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope
-                            )
-                    )
-                    if (hasClickableArtists) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Xem nghệ sĩ tham gia",
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(16.dp)
+                            .testTag("player_artist_line"),
+                        contentAlignment = Alignment.TopStart
+                    ) {
+                        Text(
+                            text = displayArtists,
+                            color = PlayerDesign.WarmText,
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
                         )
                     }
                 }
             }
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.testTag("player_favorite_button")
-            ) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
                 Icon(
                     imageVector = if (state.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = if (state.isFavorite) "Bỏ yêu thích" else "Yêu thích",
-                    tint = if (state.isFavorite) GrandSoniqAccent else GrandSoniqTextMuted,
+                    tint = Color.White,
                     modifier = Modifier.size(26.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        // The slider's touch area already adds space above its track.
+        Spacer(Modifier.height(8.dp))
 
         val effectiveDurationMs = if (state.durationMs > 0L) state.durationMs else song.duration
         var isDragging by remember(song.id) { mutableStateOf(false) }
@@ -626,19 +636,20 @@ fun PlayerScreen(
             },
             enabled = effectiveDurationMs > 0L,
             colors = SliderDefaults.colors(
-                thumbColor = GrandSoniqAccent,
-                activeTrackColor = GrandSoniqAccent,
-                inactiveTrackColor = GrandSoniqDivider
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = PlayerDesign.Gutter)
                 .testTag("player_seek_slider"),
             thumb = {
                 Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(14.dp)
                         .background(
-                            if (effectiveDurationMs > 0L) GrandSoniqAccent else GrandSoniqTextMuted,
+                            if (effectiveDurationMs > 0L) Color.White else Color.White.copy(alpha = 0.5f),
                             CircleShape
                         )
                 )
@@ -652,7 +663,7 @@ fun PlayerScreen(
                     val y = size.height / 2
 
                     drawLine(
-                        color = GrandSoniqDivider,
+                        color = Color.White.copy(alpha = 0.22f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = size.height,
@@ -660,7 +671,7 @@ fun PlayerScreen(
                     )
 
                     drawLine(
-                        color = GrandSoniqAccent,
+                        color = Color.White,
                         start = Offset(0f, y),
                         end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
                         strokeWidth = size.height,
@@ -671,124 +682,115 @@ fun PlayerScreen(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = PlayerDesign.Gutter),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = DateTimeUtils.formatTrackDuration(displayedPositionMs),
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp
+                color = Color.White,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
             Text(
                 text = DateTimeUtils.formatTrackDuration(effectiveDurationMs),
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp
+                color = Color.White,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         PlayerTransportControls(
             isPlaying = state.isPlaying,
             isBuffering = state.isBuffering,
             isShuffle = state.isShuffle,
-            repeatMode = state.repeatMode,
+            sleepTimerActive = state.sleepTimer.isActive,
+            playIconColor = lerp(base, Color.Black, 0.30f),
             onToggleShuffle = onToggleShuffle,
             onSkipPrevious = onSkipPrevious,
             onTogglePlayPause = onTogglePlayPause,
             onSkipNext = onSkipNext,
-            onCycleRepeatMode = onCycleRepeatMode
+            onOpenSleepTimer = onOpenSleepTimer
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        val qualityText = if (state.dataSaverEnabled) {
-            "${state.effectiveQuality.label} (Tiết kiệm)"
-        } else {
-            state.effectiveQuality.label
-        }
         PlayerUtilityRow(
-            qualityLabel = qualityText,
             outputDeviceLabel = state.outputDeviceLabel,
             isExternalOutputDevice = state.isExternalOutputDevice,
             isBluetoothOutputDevice = state.isBluetoothOutputDevice,
-            equalizerActive = state.equalizerState.enabled || state.crossfadeSeconds > 0,
-            sleepTimerActive = state.sleepTimer.isActive,
-            sleepTimerRemainingMs = state.sleepTimer.remainingMs,
-            sleepTimerStopAfterSong = state.sleepTimer.stopAfterCurrentSong,
             onOpenOutputDevice = onOpenOutputDevice,
-            onOpenSleepTimer = onOpenSleepTimer,
-            onOpenEqualizer = onOpenEqualizer,
             onOpenQueue = onOpenQueue
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        key(song.id) {
+            LyricsPreviewCard(
+                lyrics = state.lyrics,
+                activeIndex = state.activeLyricIndex,
+                color = base,
+                onOpenLyrics = onOpenLyrics
+            )
+        }
 
-        LyricsPreviewCard(
-            lyrics = state.lyrics,
-            activeIndex = state.activeLyricIndex,
-            onOpenLyrics = onOpenLyrics,
-            onOpenLyricCard = onOpenLyricCard
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
+        if (artists.isNotEmpty()) {
+            PlayerCreditsCard(
+                artists = artists,
+                followingArtistIds = state.followingArtistIds,
+                base = base,
+                onViewAll = onOpenArtists,
+                onToggleFollow = onToggleFollowArtist
+            )
+        }
     }
+}
+
+private object PlayerDesign {
+    val DefaultBase = Color(0xFF5C3436)
+    val WarmText = Color(0xFFF6D9D2)
+    val Progress = Color(0xFFFFE2B0)
+    val Credits = Color(0xFF36312F)
+    val CreditsMuted = Color(0xFFBDB3B0)
+    val CreditsLink = Color(0xFFFFC9A8)
+    val Gutter = 24.dp
+    val CardMargin = 16.dp
+    val CoverShape = RoundedCornerShape(20.dp)
+    val CardShape = RoundedCornerShape(24.dp)
+}
+
+private fun readableLyricsColor(cover: Color): Color {
+    var color = cover
+    while ((Color.White.copy(alpha = 0.70f).compositeOver(color).luminance() + 0.05f) /
+        (color.luminance() + 0.05f) < 4.5f
+    ) {
+        color = lerp(color, Color.Black, 0.08f)
+    }
+    return color
 }
 
 @Composable
 private fun PlayerTopBar(
-    sourceTitle: String,
+    songTitle: String,
     hasSong: Boolean,
     onCollapse: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
-            onClick = onCollapse,
-            modifier = Modifier.testTag("player_collapse_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Thu gọn trình phát",
-                tint = GrandSoniqTextPrimary,
-                modifier = Modifier.size(30.dp)
-            )
+        IconButton(onClick = onCollapse, modifier = Modifier.testTag("player_collapse_button")) {
+            Icon(Icons.Rounded.KeyboardArrowDown, "Thu gọn trình phát", Modifier.size(24.dp), tint = Color.White)
         }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "ĐANG PHÁT TỪ",
-                color = GrandSoniqTextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
-            )
-            Text(
-                text = sourceTitle.ifBlank { "GrandSoniq" },
-                color = GrandSoniqTextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = onOpenMenu,
-            enabled = hasSong,
-            modifier = Modifier.testTag("player_menu_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Tùy chọn bài hát",
-                tint = GrandSoniqTextPrimary
-            )
+        Text(
+            text = songTitle.ifBlank { "GrandSoniq" },
+            modifier = Modifier.weight(1f).testTag("player_header_title"),
+            color = Color.White,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        IconButton(onClick = onOpenMenu, enabled = hasSong, modifier = Modifier.testTag("player_menu_button")) {
+            Icon(Icons.Rounded.MoreVert, "Tùy chọn bài hát", Modifier.size(22.dp), tint = Color.White)
         }
     }
 }
@@ -798,235 +800,80 @@ private fun PlayerTransportControls(
     isPlaying: Boolean,
     isBuffering: Boolean,
     isShuffle: Boolean,
-    repeatMode: RepeatMode,
+    sleepTimerActive: Boolean,
+    playIconColor: Color,
     onToggleShuffle: () -> Unit,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    onCycleRepeatMode: () -> Unit
+    onOpenSleepTimer: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = onToggleShuffle,
-            modifier = Modifier.testTag("player_shuffle_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shuffle,
-                contentDescription = if (isShuffle) "Tắt phát ngẫu nhiên" else "Bật phát ngẫu nhiên",
-                tint = if (isShuffle) GrandSoniqAccent else GrandSoniqTextMuted
-            )
-        }
-
-        IconButton(
-            onClick = onSkipPrevious,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("player_prev_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = "Bài trước",
-                tint = GrandSoniqTextPrimary,
-                modifier = Modifier.size(36.dp)
-            )
-        }
-
-        Surface(
-            onClick = onTogglePlayPause,
-            shape = CircleShape,
-            color = GrandSoniqAccent,
-            contentColor = GrandSoniqOnAccent,
-            modifier = Modifier
-                .size(68.dp)
-                .testTag("player_play_pause_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isBuffering) {
-                    CircularProgressIndicator(
-                        color = GrandSoniqOnAccent,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(28.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                        modifier = Modifier.size(34.dp)
-                    )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp).padding(horizontal = 16.dp)) {
+        val compact = maxWidth < 276.dp
+        val skipTouch = if (compact) 44.dp else 52.dp
+        val playSize = if (compact) 60.dp else 76.dp
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp).testTag("player_shuffle_button")) {
+                Icon(Icons.Rounded.Shuffle, if (isShuffle) "Tắt phát ngẫu nhiên" else "Bật phát ngẫu nhiên",
+                    Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else Color.White)
+            }
+            IconButton(onClick = onSkipPrevious, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
+                Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(30.dp), tint = Color.White)
+            }
+            Surface(
+                onClick = onTogglePlayPause, shape = CircleShape,
+                color = Color.White, contentColor = playIconColor,
+                modifier = Modifier.size(playSize).testTag("player_play_pause_button")
+                    .dropShadow(CircleShape, Shadow(radius = 24.dp, color = Color.Black.copy(alpha = 0.38f), offset = DpOffset(0.dp, 10.dp)))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    when {
+                        isBuffering -> CircularProgressIndicator(color = playIconColor, strokeWidth = 3.dp,
+                            modifier = Modifier.size(28.dp))
+                        isPlaying -> Icon(Icons.Rounded.Pause, "Tạm dừng", Modifier.size(30.dp))
+                        else -> Icon(painterResource(R.drawable.ic_play), "Phát", Modifier.size(30.dp))
+                    }
                 }
             }
-        }
-
-        IconButton(
-            onClick = onSkipNext,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("player_next_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Bài tiếp theo",
-                tint = GrandSoniqTextPrimary,
-                modifier = Modifier.size(36.dp)
-            )
-        }
-
-        val repeatIcon = if (repeatMode == RepeatMode.ONE) {
-            Icons.Rounded.RepeatOne
-        } else {
-            Icons.Rounded.Repeat
-        }
-        val repeatLabel = when (repeatMode) {
-            RepeatMode.OFF -> "Lặp lại: Tắt"
-            RepeatMode.ALL -> "Lặp lại: Tất cả"
-            RepeatMode.ONE -> "Lặp lại: Một bài"
-        }
-        IconButton(
-            onClick = onCycleRepeatMode,
-            modifier = Modifier.testTag("player_repeat_button")
-        ) {
-            Icon(
-                imageVector = repeatIcon,
-                contentDescription = repeatLabel,
-                tint = if (repeatMode == RepeatMode.OFF) GrandSoniqTextMuted else GrandSoniqAccent
-            )
+            IconButton(onClick = onSkipNext, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
+                Icon(Icons.Rounded.SkipNext, "Bài tiếp theo", Modifier.size(30.dp), tint = Color.White)
+            }
+            IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
+                Icon(Icons.Outlined.Alarm, "Hẹn giờ ngủ", Modifier.size(24.dp),
+                    tint = if (sleepTimerActive) PlayerDesign.Progress else Color.White)
+            }
         }
     }
 }
 
 @Composable
 private fun PlayerUtilityRow(
-    qualityLabel: String,
     outputDeviceLabel: String,
     isExternalOutputDevice: Boolean,
     isBluetoothOutputDevice: Boolean,
-    equalizerActive: Boolean,
-    sleepTimerActive: Boolean,
-    sleepTimerRemainingMs: Long?,
-    sleepTimerStopAfterSong: Boolean,
     onOpenOutputDevice: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onOpenEqualizer: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().padding(top = 20.dp).padding(horizontal = PlayerDesign.Gutter),
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Surface(
-            onClick = onOpenOutputDevice,
-            shape = RoundedCornerShape(50),
-            color = if (isExternalOutputDevice) GrandSoniqAccent.copy(alpha = 0.14f) else GrandSoniqPanel,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .padding(end = 6.dp)
-                .testTag("player_output_device_button")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-            ) {
-                val deviceIcon = when {
-                    isBluetoothOutputDevice -> Icons.Rounded.BluetoothAudio
-                    isExternalOutputDevice -> Icons.Rounded.Headphones
-                    else -> Icons.Rounded.SpeakerGroup
-                }
-                Icon(
-                    imageVector = deviceIcon,
-                    contentDescription = "Chọn thiết bị phát Bluetooth hoặc tai nghe",
-                    tint = GrandSoniqAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = outputDeviceLabel,
-                    color = if (isExternalOutputDevice) GrandSoniqAccent else GrandSoniqTextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = if (isExternalOutputDevice) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        val deviceIcon = when {
+            isBluetoothOutputDevice -> Icons.Rounded.BluetoothAudio
+            isExternalOutputDevice -> Icons.Rounded.Headphones
+            else -> Icons.Outlined.PhoneAndroid
+        }
+        Surface(onClick = onOpenOutputDevice, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
+            modifier = Modifier.size(44.dp).testTag("player_output_device_button")) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(deviceIcon, stringResource(R.string.now_playing_output, outputDeviceLabel),
+                    Modifier.size(20.dp), tint = PlayerDesign.Progress)
             }
         }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                onClick = onOpenSleepTimer,
-                shape = RoundedCornerShape(50),
-                color = GrandSoniqPanel,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .testTag("player_quality_button")
-            ) {
-                Text(
-                    text = qualityLabel,
-                    color = GrandSoniqTextMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                )
-            }
-            if (sleepTimerActive) {
-                val badgeText = when {
-                    sleepTimerStopAfterSong -> "Hết bài"
-                    sleepTimerRemainingMs != null -> DateTimeUtils.formatCountdown(sleepTimerRemainingMs)
-                    else -> ""
-                }
-                if (badgeText.isNotEmpty()) {
-                    Surface(
-                        onClick = onOpenSleepTimer,
-                        shape = RoundedCornerShape(50),
-                        color = GrandSoniqAccent.copy(alpha = 0.16f),
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            color = GrandSoniqAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onOpenEqualizer,
-                modifier = Modifier.testTag("player_equalizer_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Equalizer,
-                    contentDescription = "Equalizer và hiệu ứng âm thanh",
-                    tint = if (equalizerActive) GrandSoniqAccent else GrandSoniqTextMuted
-                )
-            }
-
-            IconButton(
-                onClick = onOpenSleepTimer,
-                modifier = Modifier.testTag("player_sleep_timer_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Bedtime,
-                    contentDescription = "Hẹn giờ tắt nhạc",
-                    tint = if (sleepTimerActive) GrandSoniqAccent else GrandSoniqTextMuted
-                )
-            }
-
-            IconButton(
-                onClick = onOpenQueue,
-                modifier = Modifier.testTag("player_queue_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Danh sách chờ phát",
-                    tint = GrandSoniqTextPrimary
-                )
+        Surface(onClick = onOpenQueue, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
+            modifier = Modifier.size(44.dp).testTag("player_queue_button")) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Danh sách chờ", Modifier.size(22.dp), tint = Color.White)
             }
         }
     }
@@ -1036,94 +883,123 @@ private fun PlayerUtilityRow(
 private fun LyricsPreviewCard(
     lyrics: List<LyricLine>,
     activeIndex: Int,
-    onOpenLyrics: () -> Unit,
-    onOpenLyricCard: () -> Unit = {}
+    color: Color,
+    onOpenLyrics: () -> Unit
 ) {
-    Surface(
-        onClick = onOpenLyrics,
-        shape = RoundedCornerShape(18.dp),
-        color = GrandSoniqPanel,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("player_lyrics_card")
+    val listState = rememberLazyListState()
+    val activeOffset = with(LocalDensity.current) { 36.dp.roundToPx() }
+    LaunchedEffect(activeIndex, lyrics.size, activeOffset) {
+        if (lyrics.isNotEmpty()) {
+            listState.animateScrollToItem(activeIndex.coerceIn(0, lyrics.lastIndex), -activeOffset)
+        }
+    }
+    val headerFade = remember(color) {
+        Brush.verticalGradient(0f to color, 0.48f to color, 0.70f to color.copy(alpha = 0.75f),
+            1f to color.copy(alpha = 0f))
+    }
+    val bottomFade = remember(color) { Brush.verticalGradient(listOf(color.copy(alpha = 0f), color)) }
+    Box(
+        Modifier.fillMaxWidth().padding(top = 24.dp).padding(horizontal = PlayerDesign.CardMargin).height(300.dp)
+            .dropShadow(PlayerDesign.CardShape, Shadow(radius = 32.dp, color = Color.Black.copy(alpha = 0.35f), offset = DpOffset(0.dp, 16.dp)))
+            .clip(PlayerDesign.CardShape).background(color)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        if (lyrics.isEmpty()) {
+            Text(
+                "Chưa có lời bài hát cho ca khúc này.",
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 90.dp),
+                color = Color.White, fontSize = 15.sp
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = false,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 54.dp, bottom = 214.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Lời bài hát",
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(GrandSoniqElevated)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "Mở rộng",
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = null,
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (lyrics.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(GrandSoniqAccent.copy(alpha = 0.16f))
-                                .clickable(onClick = onOpenLyricCard)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "Lyric Card",
-                                color = GrandSoniqAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                itemsIndexed(lyrics) { index, line ->
+                    Text(line.text, color = Color.White.copy(alpha = if (index == activeIndex) 1f else 0.70f),
+                        fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(40.dp).background(bottomFade))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(92.dp).background(headerFade))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Lời bài hát", Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
+                Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.OpenInFull, stringResource(R.string.now_playing_expand_lyrics),
+                        Modifier.size(14.dp), tint = Color.White)
+                }
+            }
+        }
+    }
+}
 
-            if (lyrics.isEmpty()) {
-                Text(
-                    text = "Chưa có lời bài hát cho ca khúc này. Chạm để xem trình hiển thị lời.",
-                    color = GrandSoniqTextMuted,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            } else {
-                val startIdx = if (activeIndex >= 0) activeIndex else 0
-                val previewLines = lyrics.subList(startIdx, minOf(startIdx + 3, lyrics.size))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    previewLines.forEachIndexed { offset, line ->
-                        val isCurrent = activeIndex >= 0 && offset == 0
-                        Text(
-                            text = line.text,
-                            color = if (isCurrent) GrandSoniqAccent else GrandSoniqTextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+@Composable
+private fun PlayerCreditsCard(
+    artists: List<Artist>,
+    followingArtistIds: Set<String>,
+    base: Color,
+    onViewAll: () -> Unit,
+    onToggleFollow: ((Artist) -> Unit)?
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 16.dp).padding(horizontal = PlayerDesign.CardMargin)
+            .background(PlayerDesign.Credits, PlayerDesign.CardShape).padding(20.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(stringResource(R.string.now_playing_credits), Modifier.weight(1f),
+                color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(onClick = onViewAll)
+                .padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                Text(stringResource(R.string.now_playing_credits_all), color = PlayerDesign.CreditsLink,
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            artists.take(3).forEachIndexed { index, artist ->
+                val canFollow = artist.id.isNotBlank() && onToggleFollow != null
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val url = artist.avatarUrl.ifBlank { artist.coverUrl }
+                    if (url.isNotBlank()) {
+                        GrandSoniqArtwork(url, Modifier.size(44.dp), CircleShape)
+                    } else {
+                        val initials = artist.name.trim().split(Regex("\\s+")).take(2)
+                            .joinToString("") { it.take(1) }.uppercase()
+                        Box(Modifier.size(44.dp).background(lerp(base, Color.Black, 0.12f + index * 0.12f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Text(initials, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                    ) {
+                        Text(artist.name, color = Color.White, fontSize = 15.sp, lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.now_playing_performer), color = PlayerDesign.CreditsMuted,
+                            fontSize = 13.sp, lineHeight = 16.sp)
+                    }
+                    if (canFollow) {
+                        val following = artist.id in followingArtistIds
+                        Box(Modifier.heightIn(min = 44.dp).clip(CircleShape)
+                            .clickable { onToggleFollow(artist) }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.heightIn(min = 34.dp).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                Text(stringResource(if (following) R.string.now_playing_following else R.string.now_playing_follow),
+                                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             }
@@ -1175,7 +1051,8 @@ private fun EmptyPlayerContent(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 840)
+@Preview(name = "Đang phát", widthDp = 390, heightDp = 840)
+@Preview(name = "Chữ lớn", widthDp = 360, heightDp = 780, fontScale = 1.3f)
 @Composable
 private fun PlayerScreenPreview() {
     val sampleSong = Song(
@@ -1191,7 +1068,6 @@ private fun PlayerScreenPreview() {
         currentIndex = 0,
         isPlaying = true,
         isShuffle = true,
-        repeatMode = RepeatMode.ALL,
         currentPositionMs = 74_000L,
         durationMs = 245_000L,
         progress = 74_000f / 245_000f,

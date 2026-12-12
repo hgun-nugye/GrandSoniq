@@ -6,6 +6,13 @@
     <string name="facebook_client_token">945e4ad4e291ee6c4a973eb7f5397368</string>
     <string name="fb_login_protocol_scheme">fb1130818186627490</string>
     <string name="home_title">Nhạc cho hôm nay</string>
+    <string name="home_greeting_morning">Chào buổi sáng</string>
+    <string name="home_greeting_afternoon">Chào buổi chiều</string>
+    <string name="home_greeting_evening">Chào buổi tối</string>
+    <string name="home_profile">Mở menu tài khoản</string>
+    <string name="home_song_menu">Mở menu bài hát</string>
+    <string name="home_artists_empty">Chưa có nghệ sĩ.</string>
+    <string name="home_albums_empty">Chưa có album.</string>
     <string name="home_now_playing">Đang phát</string>
     <string name="home_paused">Tạm dừng</string>
     <string name="nav_discover">Khám phá</string>
@@ -236,4 +243,11 @@
     <string name="common_delete">Xóa</string>
     <string name="common_close">Đóng</string>
     <string name="common_retry">Thử lại</string>
+    <string name="now_playing_output">Thiết bị đang phát · %1$s</string>
+    <string name="now_playing_expand_lyrics">Mở rộng lời bài hát</string>
+    <string name="now_playing_credits">Tham gia thực hiện</string>
+    <string name="now_playing_credits_all">Xem tất cả</string>
+    <string name="now_playing_performer">Nghệ sĩ trình bày</string>
+    <string name="now_playing_follow">Theo dõi</string>
+    <string name="now_playing_following">Đang theo dõi</string>
 </resources>

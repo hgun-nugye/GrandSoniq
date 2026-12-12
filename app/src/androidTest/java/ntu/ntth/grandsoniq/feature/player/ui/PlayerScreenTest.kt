@@ -1,10 +1,12 @@
 package ntu.ntth.grandsoniq.feature.player.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.model.Song
@@ -84,22 +86,25 @@ class PlayerScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Top Hit Việt").assertIsDisplayed()
-        composeRule.onNodeWithText("Chiều Hôm Ấy").assertIsDisplayed()
-        composeRule.onNodeWithText("JayKii").assertIsDisplayed()
+        composeRule.onNodeWithTag("player_header_title").assertIsDisplayed().assertTextEquals("Chiều Hôm Ấy")
+        composeRule.onNodeWithTag("player_song_title").assertIsDisplayed().assertTextEquals("Chiều Hôm Ấy")
+        composeRule.onNodeWithText("Top Hit Việt").assertDoesNotExist()
+        composeRule.onNodeWithTag("player_artist_line").assertTextEquals("JayKii")
         composeRule.onNodeWithText("1:00").assertIsDisplayed()
         composeRule.onNodeWithText("4:00").assertIsDisplayed()
-        composeRule.onNodeWithText("Câu ca còn đọng lại mãi").assertIsDisplayed()
+        composeRule.onNodeWithTag("player_lyrics_card").performScrollTo()
+        composeRule.onNodeWithText("Câu ca còn đọng lại mãi").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Tham gia thực hiện").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("player_play_pause_button").performClick()
-        composeRule.onNodeWithTag("player_next_button").performClick()
-        composeRule.onNodeWithTag("player_favorite_button").performClick()
-        composeRule.onNodeWithTag("player_lyrics_card").performClick()
-        composeRule.onNodeWithTag("player_menu_button").performClick()
-        composeRule.onNodeWithTag("player_sleep_timer_button").performClick()
-        composeRule.onNodeWithTag("player_queue_button").performClick()
-        composeRule.onNodeWithTag("player_output_device_button").performClick()
-        composeRule.onNodeWithTag("player_collapse_button").performClick()
+        composeRule.onNodeWithTag("player_play_pause_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_next_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_favorite_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_lyrics_card").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_menu_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_sleep_timer_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_queue_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_output_device_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_collapse_button").performScrollTo().performClick()
 
         assertTrue(playPauseClicked)
         assertTrue(nextClicked)

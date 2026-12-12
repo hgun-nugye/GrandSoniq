@@ -88,9 +88,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
         handleIntent(intent)
-        val restorePendingPayment = lastNonConfigurationInstance == null && paymentReturnRequest == null &&
-            widgetNavigationRequest == null && shareDeepLinkRequest == null &&
-            pushNavigationRequest == null && openPlayerTrigger == 0
+        val restorePendingPayment = savedInstanceState != null && lastNonConfigurationInstance == null &&
+            paymentReturnRequest == null && widgetNavigationRequest == null &&
+            shareDeepLinkRequest == null && pushNavigationRequest == null && openPlayerTrigger == 0
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)

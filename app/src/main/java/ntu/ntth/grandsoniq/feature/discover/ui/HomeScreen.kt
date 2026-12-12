@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -77,19 +78,10 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
-import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
-import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.EqualizerWaveBars
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
-import ntu.ntth.grandsoniq.core.ui.HomeLoadingSkeleton
-import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
@@ -100,14 +92,39 @@ import ntu.ntth.grandsoniq.feature.discover.domain.PersonalizedPlaylistItem
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
-private val Background = Color(0xFF101311)
-private val Panel = Color(0xFF191E1B)
-private val ArtworkBackground = Color(0xFF191919)
-private val Foreground = Color(0xFFF3F5EF)
-private val Muted = Color(0xFFB2BBB4)
-private val Accent = Color(0xFFD5F47A)
-private val Divider = Color(0xFF282E2A)
-private val SidePadding = 20.dp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.delay
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
+import ntu.ntth.grandsoniq.core.ui.MainTab
+import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.SkeletonBox
+import ntu.ntth.grandsoniq.core.ui.homeBackdrop
+import ntu.ntth.grandsoniq.core.ui.homeEdgeTint
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.rememberShimmerProgress
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import java.util.Calendar
+import kotlin.time.Duration.Companion.minutes
+
+private val Background = HomeDesign.Background
+private val Panel = HomeDesign.Artwork
+private val Foreground = HomeDesign.Text
+private val Muted = HomeDesign.Muted
+private val Accent = HomeDesign.Lime
+private val Divider = HomeDesign.Outline
+private val SidePadding = HomeDesign.Gutter
 private const val MAX_LATEST_SONGS = 9
 private const val MAX_FEATURED_ITEMS = 5
 private const val MAX_FEATURED_ALBUMS = 10
@@ -131,8 +148,6 @@ internal fun HomeScreen(
     onAddToQueue: ((Song) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
-    val playbackEnvironment = LocalSongPlaybackEnvironment.current
-    val playbackActions = LocalSongPlaybackActions.current
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > 0) {
             listState.animateScrollToItem(0)
@@ -185,31 +200,19 @@ internal fun HomeScreen(
     }
     var showAllAlbumsSheet by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(Background)) {
-        GrandSoniqHeader(
-            title = stringResource(R.string.home_title),
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            avatar = {
-                GrandSoniqArtwork(
-                    url = userAvatarUrl,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                    shape = CircleShape,
-                    fallbackIcon = Icons.Rounded.Person,
-                    iconSizeFraction = 0.55f
-                )
-            }
-        )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pageWidth = minOf(HomeDesign.SongPage, (maxWidth - 58.dp).coerceAtLeast(1.dp))
+        val density = LocalDensity.current
+        var headerHeight by remember { mutableStateOf(HomeDesign.Header) }
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            modifier = Modifier.fillMaxSize().homeScrollBlur(),
+            contentPadding = PaddingValues(top = headerHeight + 22.dp, bottom = HomeDesign.DockContentPadding),
+            verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
             if (state.isLoading && !state.hasAnyContent) {
                 item {
-                    HomeLoadingSkeleton(sidePadding = SidePadding)
+                    HomeFeedSkeleton(pageWidth)
                 }
             } else if (state.isOfflineEmpty) {
                 item {
@@ -254,15 +257,15 @@ internal fun HomeScreen(
                     "Bắt đầu nghe"
                 }
                 item {
-                    HomeSection(songSectionTitle) {
+                    HomeSection(songSectionTitle, snap = true, headerSpacing = 12.dp) {
                         items(recommendedSongs.chunked(3)) { songs ->
-                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 songs.forEach { song ->
                                     val downloaded = song.id in state.downloadedSongIds
                                     if (onAddToQueue != null) {
                                         SwipeToQueueRow(
                                             onSwipeToQueue = { onAddToQueue(song) },
-                                            modifier = Modifier.width(310.dp)
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             SongTile(
                                                 song = song,
@@ -289,6 +292,14 @@ internal fun HomeScreen(
                     }
                 }
             }
+            if (state.hasAnyContent && !state.isOfflineEmpty && recommendedSongs.isEmpty()) {
+                item {
+                    EmptyHomeSection(
+                        if (state.personalizationSignals.hasSignals) "Gợi ý cho bạn" else "Bắt đầu nghe",
+                        R.string.discover_empty
+                    )
+                }
+            }
             if (featuredPlaylists.isNotEmpty()) {
                 val playlistSectionTitle = if (featuredPlaylists.any { it.matchScore > 0 }) {
                     "Playlist dành cho bạn"
@@ -313,14 +324,14 @@ internal fun HomeScreen(
                     "Nghệ sĩ"
                 }
                 item {
-                    HomeSection(artistSectionTitle) {
-                        items(featuredArtists, key = { it.id }) { artist ->
+                    HomeSection(artistSectionTitle, itemSpacing = 16.dp) {
+                        itemsIndexed(featuredArtists, key = { _, artist -> artist.id }) { index, artist ->
                             val isPreferred = artist.id in state.personalizationSignals.preferredArtistIds
                             ArtworkCard(
                                 title = artist.name,
                                 subtitle = if (isPreferred) "Bạn yêu thích" else "Nghệ sĩ",
                                 url = artist.avatarUrl.ifBlank { artist.coverUrl },
-                                round = true,
+                                gradientIndex = index,
                                 fallbackIcon = Icons.Rounded.Person,
                                 onClick = { onArtistClick(artist.id) }
                             )
@@ -328,10 +339,14 @@ internal fun HomeScreen(
                     }
                 }
             }
+            if (state.hasAnyContent && !state.isOfflineEmpty && featuredArtists.isEmpty()) {
+                item { EmptyHomeSection("Nghệ sĩ", R.string.home_artists_empty) }
+            }
             if (featuredAlbums.isNotEmpty()) {
                 item {
                     HomeSection(
                         title = "Album nổi bật",
+                        itemSpacing = 14.dp,
                         actionLabel = if (state.albums.size > 3) "Xem tất cả" else null,
                         onActionClick = { showAllAlbumsSheet = true }
                     ) {
@@ -344,7 +359,20 @@ internal fun HomeScreen(
                     }
                 }
             }
+            if (state.hasAnyContent && !state.isOfflineEmpty && featuredAlbums.isEmpty()) {
+                item { EmptyHomeSection("Album nổi bật", R.string.home_albums_empty) }
+            }
         }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HomeDesign.DockFade).homeEdgeTint(top = false))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(maxOf(HomeDesign.HeaderFade, headerHeight + 32.dp))
+            .homeEdgeTint(top = true))
+        HomeHeader(
+            avatarUrl = userAvatarUrl,
+            onAvatarClick = onAvatarClick,
+            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged {
+                headerHeight = with(density) { it.height.toDp() }
+            }
+        )
     }
 
     if (showAllAlbumsSheet && allAlbumsSorted.isNotEmpty()) {
@@ -377,57 +405,124 @@ private fun WeeklyMusicDnaBanner(
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SidePadding)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(Color(0xFF23301A), Panel)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SidePadding)
+            .heightIn(min = HomeDesign.DnaHeight).clip(HomeDesign.DnaShape)
+            .drawWithCache {
+                val gradient = Brush.linearGradient(
+                    listOf(Accent, HomeDesign.DnaMint), end = Offset(size.width, size.height * 1.4f)
                 )
-            )
+                val bar = 8.dp.toPx()
+                val gap = 5.dp.toPx()
+                val heights = floatArrayOf(20f, 36f, 54f, 68f, 51f, 33f, 19f)
+                onDrawBehind {
+                    drawRect(gradient)
+                    val left = size.width - 30.dp.toPx() - (bar + gap) * heights.size
+                    heights.forEachIndexed { index, height ->
+                        val pixels = height.dp.toPx()
+                        drawRoundRect(
+                            Color.White.copy(alpha = 0.5f),
+                            topLeft = Offset(left + index * (bar + gap), (size.height - pixels) / 2f),
+                            size = Size(bar, pixels), cornerRadius = CornerRadius(bar / 2f)
+                        )
+                    }
+                }
+            }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Box(Modifier.size(56.dp).background(HomeDesign.OnLime, HomeDesign.IconTileShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = Accent, modifier = Modifier.size(30.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Music DNA Tuần", color = HomeDesign.OnLime, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = HomeDesign.DnaMuted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.size(34.dp).background(HomeDesign.OnLime, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.ChevronRight, "Xem Music DNA", tint = Accent)
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    avatarUrl: String,
+    onAvatarClick: (() -> Unit)?,
+    modifier: Modifier
+) {
+    val greeting by produceState(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        while (true) {
+            value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            delay(1.minutes)
+        }
+    }
+    val profileLabel = stringResource(R.string.home_profile)
+    val avatarRing = remember { Brush.linearGradient(listOf(Accent, HomeDesign.Violet)) }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = HomeDesign.Header)
+            .padding(start = SidePadding, end = SidePadding, top = 26.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(avatarRing)
+            .then(if (onAvatarClick == null) Modifier else Modifier.clickable(onClick = onAvatarClick)
+                .semantics { contentDescription = profileLabel })
+            .padding(2.dp).background(HomeDesign.Artwork, CircleShape)) {
+            HomeArtwork(avatarUrl, Modifier.fillMaxSize(), CircleShape, Icons.Rounded.Person)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(when (greeting) {
+                in 0..11 -> R.string.home_greeting_morning
+                in 12..17 -> R.string.home_greeting_afternoon
+                else -> R.string.home_greeting_evening
+            }), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(stringResource(R.string.home_title), Modifier.semantics { heading() },
+                color = Foreground, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Accent.copy(alpha = 0.16f)),
+            Modifier.size(44.dp).background(Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = Accent,
-                modifier = Modifier.size(22.dp)
-            )
+            Icon(Icons.Outlined.Notifications, stringResource(R.string.header_notifications),
+                tint = Foreground, modifier = Modifier.size(22.dp))
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "Music DNA Tuần",
-                color = Accent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = subtitle,
-                color = Foreground,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+    }
+}
+
+@Composable
+private fun EmptyHomeSection(title: String, message: Int) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = SidePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HomeHeading(title)
+        Text(stringResource(message), color = Muted, fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().background(HomeDesign.Surface, HomeDesign.SongShape).padding(14.dp))
+    }
+}
+
+@Composable
+private fun HomeFeedSkeleton(pageWidth: Dp) {
+    val shimmer = rememberShimmerProgress()
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        SkeletonBox(Modifier.fillMaxWidth().padding(horizontal = SidePadding).height(HomeDesign.DnaHeight),
+            HomeDesign.DnaShape, shimmer)
+        Column(Modifier.padding(horizontal = SidePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkeletonBox(Modifier.size(132.dp, 22.dp), shimmerProgress = shimmer)
+            repeat(3) {
+                SkeletonBox(Modifier.width(pageWidth).height(HomeDesign.SongHeight), HomeDesign.SongShape, shimmer)
+            }
         }
-        Icon(
-            imageVector = Icons.Outlined.ChevronRight,
-            contentDescription = "Xem Music DNA",
-            tint = Accent
-        )
+        listOf(HomeDesign.ArtistCover to CircleShape, HomeDesign.AlbumCover to HomeDesign.AlbumShape).forEach { (size, shape) ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                SkeletonBox(Modifier.padding(horizontal = SidePadding).size(120.dp, 22.dp), shimmerProgress = shimmer)
+                LazyRow(contentPadding = PaddingValues(horizontal = SidePadding),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = false) {
+                    items(3) { SkeletonBox(Modifier.size(size), shape, shimmer) }
+                }
+            }
+        }
     }
 }
 
@@ -452,7 +547,7 @@ private fun PersonalizedPlaylistCard(
                 .size(152.dp)
                 .clip(RoundedCornerShape(10.dp))
         ) {
-            Artwork(
+            HomeArtwork(
                 url = item.displayCoverUrl,
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(10.dp),
@@ -501,9 +596,14 @@ private fun HomeSection(
     title: String,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    itemSpacing: Dp = 12.dp,
+    headerSpacing: Dp = 14.dp,
+    snap: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val rowState = rememberLazyListState()
+    val snapBehavior = rememberSnapFlingBehavior(rowState)
+    Column(verticalArrangement = Arrangement.spacedBy(headerSpacing)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -511,13 +611,7 @@ private fun HomeSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                title,
-                Modifier.semantics { heading() },
-                color = Foreground,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            HomeHeading(title, Modifier.weight(1f))
             if (!actionLabel.isNullOrBlank() && onActionClick != null) {
                 TextButton(
                     onClick = onActionClick,
@@ -534,10 +628,18 @@ private fun HomeSection(
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = SidePadding),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            state = rowState,
+            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            flingBehavior = if (snap) snapBehavior else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(),
             content = content
         )
     }
+}
+
+@Composable
+private fun HomeHeading(title: String, modifier: Modifier = Modifier) {
+    Text(title, modifier.semantics { heading() }, color = Foreground,
+        fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
 }
 
 @Composable
@@ -553,19 +655,19 @@ private fun HomeAlbumCard(
 
     Column(
         modifier = Modifier
-            .width(156.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(HomeDesign.AlbumCover)
+            .clip(HomeDesign.AlbumShape)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(156.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(HomeDesign.AlbumCover)
+                .clip(HomeDesign.AlbumShape)
         ) {
-            Artwork(
+            HomeArtwork(
                 url = album.coverUrl,
                 modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(10.dp),
+                shape = HomeDesign.AlbumShape,
                 fallbackIcon = Icons.Rounded.Album
             )
             if (year.isNotBlank()) {
@@ -586,10 +688,10 @@ private fun HomeAlbumCard(
                 }
             }
         }
-        Column(modifier = Modifier.padding(top = 7.dp)) {
+        Column(modifier = Modifier.padding(top = 8.dp)) {
             MediaText(
                 title = album.title,
-                subtitle = subtitle
+                subtitle = subtitle, compactTitle = true
             )
         }
     }
@@ -641,7 +743,7 @@ private fun AllAlbumsBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Artwork(
+                        HomeArtwork(
                             url = album.coverUrl,
                             modifier = Modifier.size(54.dp),
                             shape = RoundedCornerShape(8.dp),
@@ -690,7 +792,7 @@ private fun SongTile(
     onMoreClick: ((Song) -> Unit)? = null
 ) {
     val playing = current && isPlaying
-    val titleColor by animateColorAsState(if (current) Accent else Color.White, label = "Song title")
+    val titleColor by animateColorAsState(if (current) Accent else Foreground, label = "Song title")
     val playbackDescription = stringResource(if (playing) R.string.home_now_playing else R.string.home_paused)
     val availability = songPlaybackAvailability(song, isDownloaded)
     val effectiveAvailability = availability
@@ -698,34 +800,34 @@ private fun SongTile(
     val clickModifier = if (onPlaySong != null || effectiveAvailability != SongPlaybackAvailability.AVAILABLE) {
         Modifier.clickable(onClick = playClick)
     } else Modifier
+    val moreLabel = stringResource(R.string.home_song_menu)
     val moreModifier = if (onMoreClick != null) {
-        Modifier
-            .clip(CircleShape)
-            .clickable { onMoreClick(song) }
-            .padding(4.dp)
+        Modifier.size(46.dp).clip(CircleShape).clickable { onMoreClick(song) }
+            .semantics { contentDescription = moreLabel }
     } else {
-        Modifier
+        Modifier.size(22.dp)
     }
 
     Row(
-        Modifier.width(310.dp).clip(RoundedCornerShape(10.dp)).background(Panel)
+        Modifier.fillMaxWidth().heightIn(min = HomeDesign.SongHeight).clip(HomeDesign.SongShape)
+            .background(HomeDesign.Surface).border(1.dp, HomeDesign.Outline, HomeDesign.SongShape)
             .then(clickModifier)
             .semantics { if (current) stateDescription = playbackDescription }
-            .padding(8.dp),
+            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Artwork(
+        HomeArtwork(
             url = song.coverUrl,
-            modifier = Modifier.size(48.dp).alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f),
-            shape = RoundedCornerShape(7.dp),
+            modifier = Modifier.size(HomeDesign.SongCover).alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.65f),
+            shape = HomeDesign.CoverShape,
             fallbackIcon = Icons.Rounded.MusicNote
         )
-        Box(Modifier.weight(1f).alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)) {
+        Box(Modifier.weight(1f)) {
             MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
         }
         SongPlaybackStatusIcon(effectiveAvailability)
-        Box(modifier = moreModifier) {
+        Box(modifier = moreModifier, contentAlignment = Alignment.Center) {
             PlaybackIndicator(playing)
         }
     }
@@ -749,7 +851,7 @@ private fun PlaybackIndicator(playing: Boolean) {
             Icons.Filled.MoreHoriz,
             contentDescription = null,
             tint = Muted,
-            modifier = Modifier.graphicsLayer { alpha = 1f - equalizerAlpha }
+            modifier = Modifier.size(22.dp).graphicsLayer { alpha = 1f - equalizerAlpha }
         )
         if (transition.currentState || transition.targetState) {
             Box(
@@ -776,37 +878,34 @@ private fun ArtworkCard(
     title: String,
     subtitle: String,
     url: String,
-    round: Boolean = false,
-    fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
-    isPlayable: Boolean = true,
-    onClick: () -> Unit = {}
+    gradientIndex: Int,
+    fallbackIcon: ImageVector,
+    onClick: () -> Unit
 ) {
-    val size = if (round) 128.dp else 148.dp
-    Column(
-        Modifier
-            .width(size)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .alpha(if (isPlayable) 1f else 0.45f),
-        horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start
-    ) {
-        Artwork(
-            url = url,
-            modifier = Modifier.size(size),
-            shape = if (round) CircleShape else RoundedCornerShape(8.dp),
-            fallbackIcon = fallbackIcon
-        )
-        Column(
-            Modifier.padding(top = 6.dp),
-            horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start
-        ) {
-            MediaText(
-                title,
-                subtitle,
-                horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start
-            )
+    val ring = remember(gradientIndex) {
+        val colors = when (gradientIndex % 3) {
+            0 -> listOf(Accent, HomeDesign.Coral)
+            1 -> listOf(HomeDesign.Coral, HomeDesign.Violet)
+            else -> listOf(HomeDesign.Violet, Accent)
         }
+        Brush.linearGradient(colors)
     }
+    Column(
+        Modifier.width(HomeDesign.ArtistCover).clip(HomeDesign.CoverShape).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(HomeDesign.ArtistCover).background(ring, CircleShape)
+            .padding(3.dp).background(Background, CircleShape).padding(3.dp)) {
+            HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+        }
+        Spacer(Modifier.height(10.dp))
+        MediaText(title, subtitle, horizontalAlignment = Alignment.CenterHorizontally)
+    }
+}
+
+@Composable
+private fun HomeArtwork(url: String, modifier: Modifier, shape: Shape, fallbackIcon: ImageVector) {
+    Artwork(url, modifier, shape, fallbackIcon, HomeDesign.Artwork, HomeDesign.Muted)
 }
 
 @Composable
@@ -814,13 +913,15 @@ internal fun Artwork(
     url: String,
     modifier: Modifier,
     shape: Shape,
-    fallbackIcon: ImageVector = Icons.Rounded.MusicNote
+    fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    placeholderColor: Color = Color(0xFF191919),
+    placeholderTint: Color = Color(0xFFB2BBB4)
 ) {
-    Box(modifier.clip(shape).background(ArtworkBackground), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(shape).background(placeholderColor), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = fallbackIcon,
             contentDescription = null,
-            tint = Muted,
+            tint = placeholderTint,
             modifier = Modifier.size(28.dp)
         )
         if (url.isNotBlank()) {
@@ -840,14 +941,16 @@ private fun MediaText(
     subtitle: String,
     titleColor: Color = Foreground,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
-    isDownloaded: Boolean = false
+    isDownloaded: Boolean = false,
+    compactTitle: Boolean = false
 ) {
     Column(horizontalAlignment = horizontalAlignment) {
         Text(
             title,
             color = titleColor,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = if (compactTitle) 14.sp else 15.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -877,6 +980,7 @@ private fun MediaText(
                         subtitle,
                         color = Muted,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -886,7 +990,8 @@ private fun MediaText(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 820)
+@Preview(name = "Trang chủ", widthDp = 390, heightDp = 820)
+@Preview(name = "Chữ lớn", widthDp = 360, heightDp = 640, fontScale = 1.3f)
 @Composable
 private fun HomeScreenPreview() {
     val sampleSongs = listOf(
@@ -928,24 +1033,18 @@ private fun HomeScreenPreview() {
         )
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(modifier = Modifier.fillMaxSize().background(Background)) {
-            Box(modifier = Modifier.weight(1f)) {
-                HomeScreen(
-                    state = sampleState,
-                    onRetry = {},
-                    currentSongId = "s1",
-                    isPlaying = true
-                )
-            }
-            MiniPlayerBar(
-                song = sampleSongs.first(),
-                isPlaying = true,
-                progress = 0.3f,
-                onTogglePlayPause = {},
-                onNext = {},
-                onClick = {}
-            )
-            GrandSoniqBottomNavBar(selectedTab = MainNavTab.HOME, onTabSelected = {})
+        Box(Modifier.fillMaxSize().homeBackdrop()) {
+            PlayerDockLayout(overlay = true, content = {
+                HomeScreen(state = sampleState, onRetry = {}, currentSongId = "s1", isPlaying = true)
+            }, dock = {
+                Column {
+                    MiniPlayerBar(
+                        song = sampleSongs.first(), isPlaying = true, progress = 0.3f,
+                        onTogglePlayPause = {}, onNext = {}, onClick = {}, homeStyle = true
+                    )
+                    GrandSoniqBottomBar(MainTab.Home, MainTab.entries.toSet(), {}, homeStyle = true)
+                }
+            })
         }
     }
 }
