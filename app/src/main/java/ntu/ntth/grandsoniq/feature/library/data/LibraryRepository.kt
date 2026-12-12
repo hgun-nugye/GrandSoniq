@@ -18,12 +18,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -95,7 +97,8 @@ class LibraryRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val accessControlManager: AccessControlManager,
     private val catalogCacheStore: CatalogCacheStore,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val appLocaleManager: AppLocaleManager
 ) {
     fun currentUid(): String = auth.currentUser?.uid.orEmpty()
 
@@ -103,7 +106,7 @@ class LibraryRepository @Inject constructor(
 
     private fun guestUserFallback(): User = User(
         uid = "",
-        displayName = "Khách",
+        displayName = appLocaleManager.getString(R.string.library_guest_name),
         listeningTier = "guest"
     )
 
@@ -167,7 +170,8 @@ class LibraryRepository @Inject constructor(
         }
 
         val userDoc = userDocDeferred.await()
-        val parsedUser = userDoc.toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val parsedUser = userDoc.toUserSafe()
+            ?: User(uid = uid, displayName = appLocaleManager.getString(R.string.library_default_user))
         val user = resolveUserWithAuth(parsedUser, uid)
 
         @Suppress("UNCHECKED_CAST")
@@ -227,7 +231,7 @@ class LibraryRepository @Inject constructor(
 
     suspend fun loadPlaylistDetail(playlistId: String): PlaylistDetailData = coroutineScope {
         if (playlistSyncCoordinator.isDeleted(playlistId)) {
-            throw IllegalStateException("Playlist đã bị xóa")
+            throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_deleted))
         }
         val uid = currentUid()
         val rawPlaylistDeferred = async {
@@ -248,7 +252,7 @@ class LibraryRepository @Inject constructor(
         }
 
         val rawPlaylist = rawPlaylistDeferred.await()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val hydratedPlaylist = hydratePlaylists(listOf(rawPlaylist)).firstOrNull() ?: rawPlaylist
 
         return@coroutineScope hydratePlaylistDetail(
@@ -316,7 +320,7 @@ class LibraryRepository @Inject constructor(
                 return@addSnapshotListener
             }
             if (snapshot == null || !snapshot.exists()) {
-                close(IllegalStateException("Playlist không còn tồn tại"))
+                close(IllegalStateException(appLocaleManager.getString(R.string.playlist_err_no_longer_exists)))
                 return@addSnapshotListener
             }
             latestRawPlaylist = snapshot.toPlaylistSafe() ?: return@addSnapshotListener
@@ -427,8 +431,10 @@ class LibraryRepository @Inject constructor(
             val fetched = userMap[memberUid] ?: if (memberUid == currentUid) currentUser else null
             val role = PlaylistPermissionChecker.resolveRole(playlist, memberUid)
             val fallbackName = when (role) {
-                PlaylistRole.OWNER -> playlist.ownerName.ifBlank { "Chủ playlist" }
-                else -> "Thành viên (${memberUid.take(6)})"
+                PlaylistRole.OWNER -> playlist.ownerName.ifBlank {
+                    appLocaleManager.getString(R.string.playlist_role_owner)
+                }
+                else -> appLocaleManager.getString(R.string.playlist_member_fallback, memberUid.take(6))
             }
             PlaylistMember(
                 uid = memberUid,
@@ -491,7 +497,8 @@ class LibraryRepository @Inject constructor(
             queryUserRelationIds(COL_USER_FOLLOWING_ARTISTS, FIELD_ARTIST_ID, uid, FIELD_CREATED_AT)
         }
 
-        val parsedUser = userDocDeferred.await().toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val parsedUser = userDocDeferred.await().toUserSafe()
+            ?: User(uid = uid, displayName = appLocaleManager.getString(R.string.library_default_user))
         val user = resolveUserWithAuth(parsedUser, uid)
 
         val recentSongIds = (recentIdsDeferred.await() + user.recentSongIds)
@@ -533,7 +540,8 @@ class LibraryRepository @Inject constructor(
             null
         }
 
-        val rawAlbum = albumDeferred.await() ?: throw IllegalStateException("Không tìm thấy album")
+        val rawAlbum = albumDeferred.await()
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_album_not_found))
         val hydratedAlbum = hydrateAlbums(listOf(rawAlbum)).firstOrNull() ?: rawAlbum
         val user = userDeferred?.await() ?: guestUserFallback()
 
@@ -662,7 +670,8 @@ class LibraryRepository @Inject constructor(
             }.getOrDefault(emptyList())
         }
 
-        val artist = artistDeferred.await() ?: throw IllegalStateException("Không tìm thấy nghệ sĩ")
+        val artist = artistDeferred.await()
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_artist_not_found))
         val user = userDeferred?.await() ?: guestUserFallback()
 
         val junctionSongs = fetchSongsByIds(songIdsFromJunctionDeferred.await())
@@ -704,10 +713,11 @@ class LibraryRepository @Inject constructor(
         isCollaborative: Boolean = false
     ): Playlist {
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-        val uid = currentUid().takeIf { it.isNotBlank() } ?: error("Bạn cần đăng nhập để tạo playlist")
+        val uid = currentUid().takeIf { it.isNotBlank() }
+            ?: error(appLocaleManager.getString(R.string.playlist_err_login_create))
         val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
             ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
-            ?: "Bạn"
+            ?: appLocaleManager.getString(R.string.library_you_name)
         val docRef = firestore.collection(COL_PLAYLISTS).document()
         val now = Timestamp.now()
         val cleanName = name.trim()
@@ -763,7 +773,7 @@ class LibraryRepository @Inject constructor(
         val memberRolesMap = loadMemberRolesMap(playlistId)
         firestore.runTransaction { tx ->
             val rawExisting = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
+                ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
             val existing = rawExisting.withMergedMemberRoles(memberRolesMap)
             if (!canPlatformModerate) {
                 PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_METADATA)
@@ -785,15 +795,15 @@ class LibraryRepository @Inject constructor(
 
     suspend fun deletePlaylist(playlistId: String) {
         val cleanId = playlistId.trim()
-        require(cleanId.isNotBlank()) { "Thiếu mã playlist" }
+        require(cleanId.isNotBlank()) { appLocaleManager.getString(R.string.playlist_err_missing_id) }
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        if (uid.isBlank()) throw IllegalStateException("Bạn cần đăng nhập để xóa playlist")
+        if (uid.isBlank()) throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_login_delete))
 
         val playlistRef = firestore.collection(COL_PLAYLISTS).document(cleanId)
         val rawPlaylist = runCatching { playlistRef.get(Source.SERVER).await() }.getOrNull()?.toPlaylistSafe()
             ?: playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(cleanId)
         val playlist = rawPlaylist.withMergedMemberRoles(memberRolesMap)
 
@@ -835,7 +845,7 @@ class LibraryRepository @Inject constructor(
 
     suspend fun addSongToPlaylist(playlistId: String, song: Song) {
         if (song.id.isBlank() || song.id.startsWith("local_")) {
-            throw IllegalArgumentException("Không thể thêm bài hát cục bộ vào playlist trực tuyến")
+            throw IllegalArgumentException(appLocaleManager.getString(R.string.playlist_err_no_local_online))
         }
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
@@ -844,7 +854,7 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!canPlatformModerate) {
@@ -893,7 +903,7 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!canPlatformModerate) {
@@ -932,7 +942,7 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!canPlatformModerate) {
@@ -989,7 +999,7 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!existing.isPublic || !existing.isCollaborative) return false
@@ -1024,7 +1034,10 @@ class LibraryRepository @Inject constructor(
     ) {
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         require(newRole in PlaylistRole.assignableRoles) {
-            "Không thể gán vai trò ${newRole.displayNameVi}"
+            appLocaleManager.getString(
+                R.string.playlist_err_assign_role,
+                appLocaleManager.getString(newRole.displayNameRes)
+            )
         }
         val uid = currentUid()
         val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
@@ -1032,11 +1045,11 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!PlaylistPermissionChecker.canChangeMemberRole(existing, uid, memberUid, newRole)) {
-            throw SecurityException("Chỉ chủ playlist mới có quyền đổi vai trò")
+            throw SecurityException(appLocaleManager.getString(R.string.playlist_err_owner_role))
         }
 
         val batch = firestore.batch()
@@ -1067,11 +1080,11 @@ class LibraryRepository @Inject constructor(
         val now = Timestamp.now()
 
         val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException("Không tìm thấy playlist")
+            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
         val memberRolesMap = loadMemberRolesMap(playlistId)
         val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         if (!PlaylistPermissionChecker.canRemoveMember(existing, uid, memberUid)) {
-            throw SecurityException("Chỉ chủ playlist mới có quyền xóa thành viên")
+            throw SecurityException(appLocaleManager.getString(R.string.playlist_err_owner_remove_member))
         }
 
         val matchingDocs = firestore.collection(COL_PLAYLIST_MEMBERS)
@@ -1429,10 +1442,11 @@ class LibraryRepository @Inject constructor(
         val artistMap = artistsDeferred.await()
         val songIdsMap = songsByAlbumDeferred.await()
 
+        val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
         albums.map { album ->
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
-            }.ifBlank { "Nghệ sĩ" }
+            }.ifBlank { fallbackArtist }
             val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
             album.copy(
                 artistName = resolvedArtistName,

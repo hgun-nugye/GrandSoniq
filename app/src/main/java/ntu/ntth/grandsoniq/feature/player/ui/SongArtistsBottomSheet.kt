@@ -34,11 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -90,7 +93,7 @@ fun SongArtistsBottomSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Nghệ sĩ tham gia",
+                        text = stringResource(R.string.song_artists_sheet_title),
                         color = GrandSoniqTextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -99,7 +102,7 @@ fun SongArtistsBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = song.title.ifBlank { "Bài hát" },
+                        text = song.title.ifBlank { stringResource(R.string.song_artists_fallback_title) },
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -122,7 +125,7 @@ fun SongArtistsBottomSheet(
 
             if (artists.isEmpty() && !isLoading) {
                 Text(
-                    text = "Chưa có thông tin hồ sơ nghệ sĩ cho bài hát này.",
+                    text = stringResource(R.string.song_artists_empty),
                     color = GrandSoniqTextMuted,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
@@ -166,12 +169,15 @@ private fun SongArtistSheetRow(
     onClick: () -> Unit,
     onToggleFollow: () -> Unit
 ) {
-    val displayName = artist.name.ifBlank { "Nghệ sĩ" }
+    val context = LocalContext.current
+    val displayName = artist.name.ifBlank { stringResource(R.string.common_artist) }
     val subtitle = when {
-        !canNavigate -> "Chưa liên kết hồ sơ nghệ sĩ"
-        artist.followerCount > 0L ->
-            "${DateTimeUtils.formatFollowerCount(artist.followerCount)} người theo dõi"
-        else -> "Xem trang nghệ sĩ"
+        !canNavigate -> stringResource(R.string.song_artists_unlinked)
+        artist.followerCount > 0L -> stringResource(
+            R.string.artist_followers_count,
+            DateTimeUtils.formatFollowerCount(context, artist.followerCount)
+        )
+        else -> stringResource(R.string.song_artists_view_page)
     }
 
     Row(
@@ -215,7 +221,7 @@ private fun SongArtistSheetRow(
                 if (artist.isVerified) {
                     Icon(
                         imageVector = Icons.Filled.Verified,
-                        contentDescription = "Nghệ sĩ xác minh",
+                        contentDescription = stringResource(R.string.album_verified_artist_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(15.dp)
                     )
@@ -254,7 +260,9 @@ private fun SongArtistSheetRow(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (isFollowing) "Đang theo dõi" else "Theo dõi",
+                    text = stringResource(
+                        if (isFollowing) R.string.now_playing_following else R.string.now_playing_follow
+                    ),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

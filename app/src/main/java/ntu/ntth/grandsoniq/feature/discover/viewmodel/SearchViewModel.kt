@@ -12,7 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
@@ -26,6 +28,7 @@ internal class SearchViewModel @Inject constructor(
     private val repository: SearchRepository,
     private val localScanner: LocalMusicScanner,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val appLocaleManager: AppLocaleManager,
     @ApplicationContext applicationContext: Context
 ) : ViewModel() {
     private val prefs = applicationContext.getSharedPreferences("grandsoniq_search_prefs", Context.MODE_PRIVATE)
@@ -246,7 +249,7 @@ internal class SearchViewModel @Inject constructor(
         } catch (e: Exception) {
             uiState = uiState.copy(
                 isLoading = false,
-                errorMessage = e.localizedMessage ?: "Đã xảy ra lỗi khi tìm kiếm"
+                errorMessage = e.localizedMessage ?: appLocaleManager.getString(R.string.search_error_generic)
             )
         }
     }

@@ -206,7 +206,7 @@ fun PlayerRoute(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, event.shareText)
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ bài hát"))
+                    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser)))
                 }
             }
         }
@@ -365,8 +365,8 @@ fun PlayerRoute(
 
     if (showSaveQueueDialog) {
         val defaultName = state.sourceTitle.takeIf { it.isNotBlank() }
-            ?.let { "Hàng đợi · $it" }
-            ?: "Playlist từ hàng đợi"
+            ?.let { stringResource(R.string.player_queue_source, it) }
+            ?: stringResource(R.string.player_queue_fallback_source)
         SaveQueueAsPlaylistDialog(
             songCount = state.queue.size,
             defaultName = defaultName,
@@ -417,7 +417,7 @@ fun PlayerRoute(
         LyricCardCreatorSheet(
             songId = currentSong.id,
             songTitle = currentSong.title,
-            artistName = currentSong.artistName.ifBlank { "Nghệ sĩ" },
+            artistName = currentSong.artistName.ifBlank { stringResource(R.string.common_artist) },
             allLyricLines = state.lyrics.map { it.text }.ifEmpty {
                 currentSong.lyrics.lines().filter { it.isNotBlank() }
             },
@@ -543,12 +543,13 @@ fun PlayerScreen(
             iconSizeFraction = 0.34f
         )
 
+        val fallbackArtistName = stringResource(R.string.common_artist)
         val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
-        val artists = remember(song, loadedArtists) {
+        val artists = remember(song, loadedArtists, fallbackArtistName) {
             PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
-                .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" }
+                .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
         }
-        val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" }
+        val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
             .ifEmpty { artists.map { it.name } }.joinToString(", ")
 
         Row(
@@ -591,7 +592,7 @@ fun PlayerScreen(
             IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
                 Icon(
                     imageVector = if (state.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = if (state.isFavorite) "Bỏ yêu thích" else "Yêu thích",
+                    contentDescription = stringResource(if (state.isFavorite) R.string.player_action_unfavorite else R.string.player_action_favorite),
                     tint = Color.White,
                     modifier = Modifier.size(26.dp)
                 )
@@ -776,7 +777,7 @@ private fun PlayerTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onCollapse, modifier = Modifier.testTag("player_collapse_button")) {
-            Icon(Icons.Rounded.KeyboardArrowDown, "Thu gọn trình phát", Modifier.size(24.dp), tint = Color.White)
+            Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.player_collapse_desc), Modifier.size(24.dp), tint = Color.White)
         }
         Text(
             text = songTitle.ifBlank { "GrandSoniq" },
@@ -790,7 +791,7 @@ private fun PlayerTopBar(
             textAlign = TextAlign.Center
         )
         IconButton(onClick = onOpenMenu, enabled = hasSong, modifier = Modifier.testTag("player_menu_button")) {
-            Icon(Icons.Rounded.MoreVert, "Tùy chọn bài hát", Modifier.size(22.dp), tint = Color.White)
+            Icon(Icons.Rounded.MoreVert, stringResource(R.string.player_song_options_desc), Modifier.size(22.dp), tint = Color.White)
         }
     }
 }
@@ -814,11 +815,11 @@ private fun PlayerTransportControls(
         val playSize = if (compact) 60.dp else 76.dp
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp).testTag("player_shuffle_button")) {
-                Icon(Icons.Rounded.Shuffle, if (isShuffle) "Tắt phát ngẫu nhiên" else "Bật phát ngẫu nhiên",
+                Icon(Icons.Rounded.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
                     Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else Color.White)
             }
             IconButton(onClick = onSkipPrevious, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
-                Icon(Icons.Rounded.SkipPrevious, "Bài trước", Modifier.size(30.dp), tint = Color.White)
+                Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = Color.White)
             }
             Surface(
                 onClick = onTogglePlayPause, shape = CircleShape,
@@ -830,16 +831,16 @@ private fun PlayerTransportControls(
                     when {
                         isBuffering -> CircularProgressIndicator(color = playIconColor, strokeWidth = 3.dp,
                             modifier = Modifier.size(28.dp))
-                        isPlaying -> Icon(Icons.Rounded.Pause, "Tạm dừng", Modifier.size(30.dp))
-                        else -> Icon(painterResource(R.drawable.ic_play), "Phát", Modifier.size(30.dp))
+                        isPlaying -> Icon(Icons.Rounded.Pause, stringResource(R.string.common_pause), Modifier.size(30.dp))
+                        else -> Icon(painterResource(R.drawable.ic_play), stringResource(R.string.common_play), Modifier.size(30.dp))
                     }
                 }
             }
             IconButton(onClick = onSkipNext, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
-                Icon(Icons.Rounded.SkipNext, "Bài tiếp theo", Modifier.size(30.dp), tint = Color.White)
+                Icon(Icons.Rounded.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = Color.White)
             }
             IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
-                Icon(Icons.Outlined.Alarm, "Hẹn giờ ngủ", Modifier.size(24.dp),
+                Icon(Icons.Outlined.Alarm, stringResource(R.string.player_sleep_timer_desc), Modifier.size(24.dp),
                     tint = if (sleepTimerActive) PlayerDesign.Progress else Color.White)
             }
         }
@@ -866,14 +867,14 @@ private fun PlayerUtilityRow(
         Surface(onClick = onOpenOutputDevice, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
             modifier = Modifier.size(44.dp).testTag("player_output_device_button")) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(deviceIcon, stringResource(R.string.now_playing_output, outputDeviceLabel),
+                Icon(deviceIcon, stringResource(R.string.now_playing_output, outputDeviceLabel.ifBlank { stringResource(R.string.audio_output_phone) }),
                     Modifier.size(20.dp), tint = PlayerDesign.Progress)
             }
         }
         Surface(onClick = onOpenQueue, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
             modifier = Modifier.size(44.dp).testTag("player_queue_button")) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Danh sách chờ", Modifier.size(22.dp), tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.player_queue_desc), Modifier.size(22.dp), tint = Color.White)
             }
         }
     }
@@ -905,7 +906,7 @@ private fun LyricsPreviewCard(
     ) {
         if (lyrics.isEmpty()) {
             Text(
-                "Chưa có lời bài hát cho ca khúc này.",
+                stringResource(R.string.lyrics_empty_title),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 90.dp),
                 color = Color.White, fontSize = 15.sp
             )
@@ -931,7 +932,7 @@ private fun LyricsPreviewCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Lời bài hát", Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.lyrics_title), Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
                 Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
                     contentAlignment = Alignment.Center) {
@@ -1024,14 +1025,14 @@ private fun EmptyPlayerContent(
             modifier = Modifier.size(56.dp)
         )
         Text(
-            text = "Chưa có bài hát nào đang phát",
+            text = stringResource(R.string.player_empty_title),
             color = GrandSoniqTextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Text(
-            text = "Hãy chọn một bài hát từ Trang chủ, Khám phá hoặc Thư viện để bắt đầu nghe.",
+            text = stringResource(R.string.player_empty_desc),
             color = GrandSoniqTextMuted,
             fontSize = 14.sp,
             textAlign = TextAlign.Center
@@ -1042,7 +1043,7 @@ private fun EmptyPlayerContent(
             color = GrandSoniqAccent
         ) {
             Text(
-                text = "Quay lại",
+                text = stringResource(R.string.common_back),
                 color = GrandSoniqOnAccent,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)

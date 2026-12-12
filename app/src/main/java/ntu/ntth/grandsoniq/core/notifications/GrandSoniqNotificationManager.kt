@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,7 +31,8 @@ import javax.inject.Singleton
 @Singleton
 class GrandSoniqNotificationManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val recentIds = LinkedHashMap<String, Long>()
     private val dedupLock = Any()
@@ -45,31 +47,31 @@ class GrandSoniqNotificationManager @Inject constructor(
         val channels = listOf(
             NotificationChannel(
                 GrandSoniqNotificationChannels.CHANNEL_ACCOUNT_SECURITY,
-                "Tài khoản & Bảo mật",
+                appLocaleManager.getString(R.string.notif_channel_security_name),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Xác thực tài khoản, cảnh báo đăng nhập và cập nhật trạng thái bảo mật"
+                description = appLocaleManager.getString(R.string.notif_channel_security_desc)
             },
             NotificationChannel(
                 GrandSoniqNotificationChannels.CHANNEL_MUSIC_RELEASES,
-                "Nhạc mới & Album",
+                appLocaleManager.getString(R.string.notif_channel_releases_name),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Thông báo bài hát mới và album mới từ nghệ sĩ bạn theo dõi"
+                description = appLocaleManager.getString(R.string.notif_channel_releases_desc)
             },
             NotificationChannel(
                 GrandSoniqNotificationChannels.CHANNEL_PREMIUM,
-                "Gói Premium & Thanh toán",
+                appLocaleManager.getString(R.string.notif_channel_premium_name),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Kích hoạt, gia hạn và thông tin gói GrandSoniq Premium"
+                description = appLocaleManager.getString(R.string.notif_channel_premium_desc)
             },
             NotificationChannel(
                 GrandSoniqNotificationChannels.CHANNEL_SYSTEM,
-                "Thông báo hệ thống",
+                appLocaleManager.getString(R.string.notif_channel_system_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Tin tức cập nhật và thông báo vận hành từ GrandSoniq"
+                description = appLocaleManager.getString(R.string.notif_channel_system_desc)
             }
         )
         manager.createNotificationChannels(channels)

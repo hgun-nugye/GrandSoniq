@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
@@ -79,6 +80,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsUiEvent
@@ -136,6 +138,9 @@ fun SettingsRoute(
         SettingsScreen(
             state = state,
             onBack = onBack,
+            onOpenLanguageDialog = { viewModel.setLanguageDialogVisible(true) },
+            onDismissLanguageDialog = { viewModel.setLanguageDialogVisible(false) },
+            onSelectLanguage = viewModel::selectLanguage,
             onOpenQualityDialog = { viewModel.setQualityDialogVisible(true) },
             onDismissQualityDialog = { viewModel.setQualityDialogVisible(false) },
             onSelectQuality = viewModel::setAudioQuality,
@@ -197,6 +202,9 @@ fun SettingsScreen(
     onCrossfadeChange: (Int) -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenLanguageDialog: () -> Unit = {},
+    onDismissLanguageDialog: () -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onOpenDownloadQualityDialog: () -> Unit = {},
     onDismissDownloadQualityDialog: () -> Unit = {},
     onSelectDownloadQuality: (AudioQuality) -> Unit = {},
@@ -226,7 +234,7 @@ fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Quay lại",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
             }
@@ -246,38 +254,55 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                SettingsSection(title = "Chất lượng & Tiết kiệm dữ liệu") {
+                SettingsSection(title = stringResource(R.string.settings_language_section)) {
+                    val currentLanguageName = stringResource(
+                        if (state.language == AppLanguage.EN) R.string.language_name_en
+                        else R.string.language_name_vi
+                    )
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Language,
+                        title = stringResource(R.string.settings_language_title),
+                        subtitle = currentLanguageName,
+                        onClick = onOpenLanguageDialog
+                    )
+                }
+            }
+
+            item {
+                SettingsSection(title = stringResource(R.string.settings_quality_section)) {
+                    val streamQualityLabel = stringResource(state.audioQuality.labelRes)
+                    val streamQualityDesc = stringResource(state.audioQuality.descriptionRes)
                     val streamSubtitle = if (state.dataSaverEnabled) {
-                        "${state.audioQuality.label} · Đang giới hạn 128 kbps do bật Tiết kiệm dữ liệu"
+                        stringResource(R.string.settings_stream_quality_datasaver_subtitle, streamQualityLabel)
                     } else {
-                        "${state.audioQuality.label} · ${state.audioQuality.description}"
+                        "$streamQualityLabel · $streamQualityDesc"
                     }
                     SettingsActionRow(
                         icon = Icons.Outlined.GraphicEq,
-                        title = "Chất lượng phát trực tuyến",
+                        title = stringResource(R.string.settings_stream_quality_title),
                         subtitle = streamSubtitle,
                         onClick = onOpenQualityDialog
                     )
                     SectionDivider()
                     SettingsActionRow(
                         icon = Icons.Outlined.CloudDownload,
-                        title = "Chất lượng tải về",
-                        subtitle = "${state.downloadAudioQuality.label} · ${state.downloadAudioQuality.description}",
+                        title = stringResource(R.string.settings_download_quality_title),
+                        subtitle = "${stringResource(state.downloadAudioQuality.labelRes)} · ${stringResource(state.downloadAudioQuality.descriptionRes)}",
                         onClick = onOpenDownloadQualityDialog
                     )
                     SectionDivider()
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Speed,
-                        title = "Tiết kiệm dữ liệu",
-                        subtitle = "Giới hạn phát trực tuyến tối đa 128 kbps khi dùng mạng di động hoặc phát trực tuyến",
+                        title = stringResource(R.string.settings_data_saver_title),
+                        subtitle = stringResource(R.string.settings_data_saver_subtitle),
                         checked = state.dataSaverEnabled,
                         onCheckedChange = onToggleDataSaver
                     )
                     SectionDivider()
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Wifi,
-                        title = "Chỉ tải xuống qua Wi-Fi",
-                        subtitle = "Chỉ tải nhạc ngoại tuyến khi đang kết nối Wi-Fi",
+                        title = stringResource(R.string.settings_wifi_only_title),
+                        subtitle = stringResource(R.string.settings_wifi_only_subtitle),
                         checked = state.wifiOnlyDownload,
                         onCheckedChange = onToggleWifiOnlyDownload
                     )
@@ -285,22 +310,22 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection(title = "Phát nhạc & Âm thanh") {
+                SettingsSection(title = stringResource(R.string.settings_playback_section)) {
                     SettingsSwitchRow(
                         icon = Icons.Outlined.AutoAwesome,
-                        title = "Tự động phát tiếp (Autoplay)",
-                        subtitle = "Tự động thêm và phát bài tương tự khi hết hàng đợi",
+                        title = stringResource(R.string.settings_autoplay_title),
+                        subtitle = stringResource(R.string.settings_autoplay_subtitle),
                         checked = state.autoplayEnabled,
                         onCheckedChange = onToggleAutoplay
                     )
                     SectionDivider()
                     SettingsSwitchRow(
                         icon = Icons.Outlined.AllInclusive,
-                        title = "Phát liền mạch (Gapless)",
+                        title = stringResource(R.string.settings_gapless_title),
                         subtitle = if (state.crossfadeSeconds > 0) {
-                            "Đang tạm ưu tiên Crossfade ${state.crossfadeSeconds}s giữa các bài"
+                            stringResource(R.string.settings_gapless_crossfade_subtitle, state.crossfadeSeconds)
                         } else {
-                            "Loại bỏ khoảng lặng khi chuyển sang bài kế tiếp"
+                            stringResource(R.string.settings_gapless_subtitle)
                         },
                         checked = state.gaplessEnabled,
                         onCheckedChange = onToggleGapless
@@ -308,16 +333,20 @@ fun SettingsScreen(
                     SectionDivider()
                     SettingsSwitchRow(
                         icon = Icons.AutoMirrored.Outlined.VolumeUp,
-                        title = "Chuẩn hóa âm lượng (ReplayGain)",
-                        subtitle = "Giữ mức âm lượng cân bằng giữa các bài hát",
+                        title = stringResource(R.string.settings_replaygain_title),
+                        subtitle = stringResource(R.string.settings_replaygain_subtitle),
                         checked = state.replayGainEnabled,
                         onCheckedChange = onToggleReplayGain
                     )
                     SectionDivider()
                     SettingsActionRow(
                         icon = Icons.Outlined.Equalizer,
-                        title = "Chế độ Equalizer",
-                        subtitle = if (state.equalizerEnabled) "${state.eqPreset} · Đang bật" else "${state.eqPreset} · Đang tắt",
+                        title = stringResource(R.string.settings_eq_title),
+                        subtitle = if (state.equalizerEnabled) {
+                            stringResource(R.string.settings_eq_on_subtitle, state.eqPreset)
+                        } else {
+                            stringResource(R.string.settings_eq_off_subtitle, state.eqPreset)
+                        },
                         onClick = onOpenEqDialog
                     )
                     SectionDivider()
@@ -332,13 +361,17 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Chuyển bài mượt (Crossfade)",
+                                text = stringResource(R.string.settings_crossfade_title),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = if (state.crossfadeSeconds == 0) "Tắt" else "${state.crossfadeSeconds} giây",
+                                text = if (state.crossfadeSeconds == 0) {
+                                    stringResource(R.string.settings_crossfade_off)
+                                } else {
+                                    stringResource(R.string.settings_crossfade_seconds, state.crossfadeSeconds)
+                                },
                                 color = GrandSoniqAccent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -396,26 +429,26 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection(title = "Tài khoản & Thông tin") {
+                SettingsSection(title = stringResource(R.string.settings_account_section)) {
                     SettingsActionRow(
                         icon = Icons.Outlined.Person,
                         title = if (state.isSignedIn) {
-                            state.userName.ifBlank { "Tài khoản GrandSoniq" }
+                            state.userName.ifBlank { stringResource(R.string.settings_account_fallback) }
                         } else {
-                            "Đăng nhập / Chuyển tài khoản"
+                            stringResource(R.string.settings_account_switch_title)
                         },
                         subtitle = if (state.isSignedIn) {
-                            state.userEmail.ifBlank { "Đã đăng nhập" }
+                            state.userEmail.ifBlank { stringResource(R.string.settings_account_signed_in_fallback) }
                         } else {
-                            "Chưa đăng nhập · Nhấn để đăng nhập"
+                            stringResource(R.string.settings_account_signed_out_subtitle)
                         },
                         onClick = onOpenAuth
                     )
                     SectionDivider()
                     SettingsActionRow(
                         icon = Icons.Outlined.ManageAccounts,
-                        title = "Quản lý dữ liệu cá nhân",
-                        subtitle = "Xuất bản sao dữ liệu & yêu cầu xóa tài khoản",
+                        title = stringResource(R.string.settings_personal_data_title),
+                        subtitle = stringResource(R.string.settings_personal_data_subtitle),
                         onClick = onOpenPersonalData
                     )
                     SectionDivider()
@@ -434,13 +467,13 @@ fun SettingsScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Phiên bản ứng dụng",
+                                text = stringResource(R.string.settings_app_version_title),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "GrandSoniq v1.0",
+                                text = stringResource(R.string.settings_app_version_value),
                                 color = GrandSoniqTextMuted,
                                 fontSize = 13.sp
                             )
@@ -466,7 +499,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Đăng xuất", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.common_sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -475,10 +508,25 @@ fun SettingsScreen(
         }
     }
 
+    if (state.showLanguageDialog) {
+        OptionChooserDialog(
+            title = stringResource(R.string.settings_language_dialog_title),
+            options = listOf(
+                AppLanguage.VI.code to stringResource(R.string.language_name_vi),
+                AppLanguage.EN.code to stringResource(R.string.language_name_en)
+            ),
+            selectedKey = state.language.code,
+            onSelect = { key -> onSelectLanguage(AppLanguage.fromCode(key)) },
+            onDismiss = onDismissLanguageDialog
+        )
+    }
+
     if (state.showQualityDialog) {
         OptionChooserDialog(
-            title = "Chất lượng phát trực tuyến",
-            options = AudioQuality.entries.map { it.key to "${it.label} (${it.description})" },
+            title = stringResource(R.string.settings_stream_quality_title),
+            options = AudioQuality.entries.map {
+                it.key to "${stringResource(it.labelRes)} (${stringResource(it.descriptionRes)})"
+            },
             selectedKey = state.audioQuality.key,
             onSelect = { key -> onSelectQuality(AudioQuality.fromKey(key)) },
             onDismiss = onDismissQualityDialog
@@ -487,8 +535,10 @@ fun SettingsScreen(
 
     if (state.showDownloadQualityDialog) {
         OptionChooserDialog(
-            title = "Chất lượng tải về",
-            options = AudioQuality.entries.map { it.key to "${it.label} (${it.description})" },
+            title = stringResource(R.string.settings_download_quality_title),
+            options = AudioQuality.entries.map {
+                it.key to "${stringResource(it.labelRes)} (${stringResource(it.descriptionRes)})"
+            },
             selectedKey = state.downloadAudioQuality.key,
             onSelect = { key -> onSelectDownloadQuality(AudioQuality.fromKey(key)) },
             onDismiss = onDismissDownloadQualityDialog
@@ -497,7 +547,7 @@ fun SettingsScreen(
 
     if (state.showEqPresetDialog) {
         OptionChooserDialog(
-            title = "Chọn chế độ Equalizer",
+            title = stringResource(R.string.settings_eq_dialog_title),
             options = SettingsViewModel.EQ_PRESETS.map { it to it },
             selectedKey = state.eqPreset,
             onSelect = onSelectEqPreset,
@@ -681,7 +731,7 @@ private fun OptionChooserDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_close), color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
             }
         }
     )

@@ -15,9 +15,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
@@ -37,7 +39,7 @@ enum class RecognitionPhase {
 data class RecognitionUiState(
     val phase: RecognitionPhase = RecognitionPhase.IDLE,
     val amplitude: Float = 0f,
-    val statusHint: String = "Nhấn micro để nghe nhạc đang phát xung quanh",
+    val statusHint: String = "",
     val matchedRecord: RecognitionRecord? = null,
     val matchedSong: Song? = null,
     val queryText: String = "",
@@ -60,12 +62,13 @@ sealed interface RecognitionUiEvent {
 class RecognitionViewModel @Inject constructor(
     private val recognitionRepository: RecognitionRepository,
     private val playbackController: PlaybackController,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private data class RecognitionSessionState(
         val phase: RecognitionPhase = RecognitionPhase.IDLE,
-        val statusHint: String = "Nhấn micro để nghe nhạc đang phát xung quanh",
+        val statusHint: String = "",
         val matchedRecord: RecognitionRecord? = null,
         val matchedSong: Song? = null,
         val queryText: String = "",
@@ -116,7 +119,7 @@ class RecognitionViewModel @Inject constructor(
             sessionState.update {
                 it.copy(
                     phase = RecognitionPhase.LISTENING,
-                    statusHint = "Đang lắng nghe âm thanh xung quanh…",
+                    statusHint = appLocaleManager.getString(R.string.rec_hint_listening),
                     matchedRecord = null,
                     matchedSong = null,
                     errorMessage = null
@@ -132,7 +135,7 @@ class RecognitionViewModel @Inject constructor(
             sessionState.update {
                 it.copy(
                     phase = RecognitionPhase.MATCHING,
-                    statusHint = "Đang phân tích giai điệu…"
+                    statusHint = appLocaleManager.getString(R.string.rec_hint_analyzing)
                 )
             }
             recognitionRepository.stopListeningEarly()
@@ -145,7 +148,7 @@ class RecognitionViewModel @Inject constructor(
         sessionState.update {
             it.copy(
                 phase = RecognitionPhase.IDLE,
-                statusHint = "Nhấn micro để nghe nhạc đang phát xung quanh",
+                statusHint = appLocaleManager.getString(R.string.rec_hint_idle),
                 errorMessage = null
             )
         }
@@ -154,7 +157,9 @@ class RecognitionViewModel @Inject constructor(
     fun recognizeByQuery(query: String = sessionState.value.queryText) {
         val clean = query.trim()
         if (clean.isBlank()) {
-            _events.tryEmit(RecognitionUiEvent.ShowMessage("Nhập vài từ lời bài hát hoặc tên bài hát để đối chiếu"))
+            _events.tryEmit(
+                RecognitionUiEvent.ShowMessage(appLocaleManager.getString(R.string.rec_hint_query_prompt))
+            )
             return
         }
         recognizeJob?.cancel()
@@ -162,7 +167,7 @@ class RecognitionViewModel @Inject constructor(
             sessionState.update {
                 it.copy(
                     phase = RecognitionPhase.MATCHING,
-                    statusHint = "Đang đối chiếu trong kho nhạc…",
+                    statusHint = appLocaleManager.getString(R.string.rec_hint_matching),
                     errorMessage = null
                 )
             }
@@ -177,7 +182,7 @@ class RecognitionViewModel @Inject constructor(
                 sessionState.update {
                     it.copy(
                         phase = RecognitionPhase.RESULT,
-                        statusHint = "Đã nhận diện thành công!",
+                        statusHint = appLocaleManager.getString(R.string.rec_hint_matched),
                         matchedRecord = outcome.record,
                         matchedSong = outcome.song,
                         errorMessage = null
@@ -224,7 +229,7 @@ class RecognitionViewModel @Inject constructor(
             ) {
                 _events.tryEmit(
                     RecognitionUiEvent.ShowMessage(
-                        "\"${record.title}\" chưa có nguồn phát trực tiếp trong kho GrandSoniq."
+                        appLocaleManager.getString(R.string.rec_no_stream_source, record.title)
                     )
                 )
                 return@launch
@@ -232,7 +237,7 @@ class RecognitionViewModel @Inject constructor(
             playbackController.playSong(
                 song = song,
                 queue = listOf(song),
-                sourceTitle = "Nhận diện bài hát"
+                sourceTitle = appLocaleManager.getString(R.string.rec_source_title)
             )
             _events.tryEmit(RecognitionUiEvent.OpenPlayer)
         }
@@ -241,7 +246,7 @@ class RecognitionViewModel @Inject constructor(
     fun requestAddToPlaylist(record: RecognitionRecord) {
         val perm = accessControlManager.check(AppPermission.MANAGE_PERSONAL_LIBRARY, emitDenialEvent = true)
         if (perm is PermissionCheckResult.Denied) {
-            _events.tryEmit(RecognitionUiEvent.ShowMessage(perm.message))
+            _events.tryEmit(RecognitionUiEvent.ShowMessage(perm.localizedWith(appLocaleManager).message))
             return
         }
         sessionState.update {
@@ -259,7 +264,9 @@ class RecognitionViewModel @Inject constructor(
                         it.copy(isLoadingPlaylists = false, pendingPlaylistRecord = null)
                     }
                     _events.tryEmit(
-                        RecognitionUiEvent.ShowMessage(err.message ?: "Không tải được danh sách playlist")
+                        RecognitionUiEvent.ShowMessage(
+                            err.message ?: appLocaleManager.getString(R.string.rec_load_playlists_failed)
+                        )
                     )
                 }
         }
@@ -276,15 +283,17 @@ class RecognitionViewModel @Inject constructor(
             recognitionRepository.addRecordToPlaylist(target, playlist.id)
                 .onSuccess { added ->
                     val msg = if (added) {
-                        "Đã thêm \"${target.title}\" vào playlist \"${playlist.name}\""
+                        appLocaleManager.getString(R.string.rec_added_to_playlist, target.title, playlist.name)
                     } else {
-                        "\"${target.title}\" đã có sẵn trong \"${playlist.name}\""
+                        appLocaleManager.getString(R.string.rec_already_in_playlist, target.title, playlist.name)
                     }
                     _events.tryEmit(RecognitionUiEvent.ShowMessage(msg))
                 }
                 .onFailure { err ->
                     _events.tryEmit(
-                        RecognitionUiEvent.ShowMessage(err.message ?: "Không thể thêm vào playlist")
+                        RecognitionUiEvent.ShowMessage(
+                            err.message ?: appLocaleManager.getString(R.string.rec_add_playlist_failed)
+                        )
                     )
                 }
         }
@@ -299,7 +308,9 @@ class RecognitionViewModel @Inject constructor(
     fun clearHistory() {
         viewModelScope.launch {
             recognitionRepository.clearHistory()
-            _events.tryEmit(RecognitionUiEvent.ShowMessage("Đã xóa toàn bộ lịch sử nhận diện"))
+            _events.tryEmit(
+                RecognitionUiEvent.ShowMessage(appLocaleManager.getString(R.string.rec_history_cleared))
+            )
         }
     }
 

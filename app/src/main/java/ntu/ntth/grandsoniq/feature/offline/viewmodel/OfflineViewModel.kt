@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.model.Song
@@ -40,7 +42,8 @@ class OfflineViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val playbackController: PlaybackController,
     private val billingRepository: BillingRepository,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val showQualityDialog = MutableStateFlow(false)
@@ -156,7 +159,7 @@ class OfflineViewModel @Inject constructor(
             playbackController.playSong(
                 song = targetSong,
                 queue = queue.ifEmpty { listOf(targetSong) },
-                sourceTitle = "Đã tải xuống"
+                sourceTitle = appLocaleManager.getString(R.string.offline_source_title)
             )
         }
     }
@@ -164,7 +167,11 @@ class OfflineViewModel @Inject constructor(
     fun deleteDownloadedSong(item: DownloadedSong) {
         viewModelScope.launch {
             offlineRepository.deleteDownloadedSong(item.songId)
-            _events.tryEmit(OfflineUiEvent.ShowMessage("Đã xóa \"${item.title}\" khỏi bộ nhớ máy"))
+            _events.tryEmit(
+                OfflineUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.offline_deleted_song_msg, item.title)
+                )
+            )
         }
     }
 
@@ -172,7 +179,9 @@ class OfflineViewModel @Inject constructor(
         viewModelScope.launch {
             offlineRepository.clearAllDownloads()
             showClearAllDialog.value = false
-            _events.tryEmit(OfflineUiEvent.ShowMessage("Đã xóa toàn bộ nhạc đã tải xuống"))
+            _events.tryEmit(
+                OfflineUiEvent.ShowMessage(appLocaleManager.getString(R.string.offline_cleared_all_msg))
+            )
         }
     }
 

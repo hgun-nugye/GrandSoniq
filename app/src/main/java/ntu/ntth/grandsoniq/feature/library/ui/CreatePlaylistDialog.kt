@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
@@ -135,7 +137,7 @@ private fun CreatePlaylistOverlayContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "Đặt tên cho playlist của bạn",
+            text = stringResource(R.string.create_playlist_title),
             color = GrandSoniqTextPrimary,
             fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
@@ -175,7 +177,7 @@ private fun CreatePlaylistOverlayContent(
                         ) {
                             if (name.isEmpty()) {
                                 Text(
-                                    text = "Playlist của tôi",
+                                    text = stringResource(R.string.create_playlist_placeholder),
                                     color = GrandSoniqTextMuted.copy(alpha = 0.55f),
                                     fontSize = 24.sp,
                                     fontWeight = FontWeight.Bold,
@@ -210,7 +212,7 @@ private fun CreatePlaylistOverlayContent(
                 contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "Hủy",
+                    text = stringResource(R.string.common_cancel),
                     color = GrandSoniqTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -237,7 +239,7 @@ private fun CreatePlaylistOverlayContent(
                     )
                 } else {
                     Text(
-                        text = "Tạo",
+                        text = stringResource(R.string.create_playlist_cta),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )

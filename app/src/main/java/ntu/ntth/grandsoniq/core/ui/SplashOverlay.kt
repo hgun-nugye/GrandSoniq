@@ -111,7 +111,7 @@ private fun SplashContent(animProgress: Float) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Ứng dụng nghe nhạc dành riêng cho bạn",
+                text = stringResource(R.string.splash_tagline),
                 color = GrandSoniqTextMuted,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,

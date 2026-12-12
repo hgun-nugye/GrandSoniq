@@ -804,6 +804,7 @@ exports.exportPersonalData = onCall(async (request) => {
   const userData = userSnap.data() || {};
 
   const [
+    userSettingsSnap,
     ownedPlaylistsSnap,
     collabPlaylistsSnap,
     favoriteSongsDocs,
@@ -813,6 +814,7 @@ exports.exportPersonalData = onCall(async (request) => {
     followingUsersDocs,
     subsSnap
   ] = await Promise.all([
+    db.collection("user_settings").doc(uid).get(),
     db.collection("playlists").where("ownerId", "==", uid).get(),
     db.collection("playlists").where("collaboratorIds", "array-contains", uid).get(),
     fetchDocsByIds("songs", userData.favoriteSongIds),
@@ -909,7 +911,10 @@ exports.exportPersonalData = onCall(async (request) => {
       }))
     },
     settings: {
-      cloudSettings: serializeFirestoreValue(userData.settings || {})
+      cloudSettings: serializeFirestoreValue({
+        ...(userData.settings || {}),
+        ...(userSettingsSnap.exists ? (userSettingsSnap.data() || {}) : {})
+      })
     },
     subscriptions: subsSnap.docs.map((doc) => serializeFirestoreValue({ id: doc.id, ...(doc.data() || {}) }))
   };

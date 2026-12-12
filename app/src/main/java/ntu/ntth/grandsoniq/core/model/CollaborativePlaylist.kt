@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.core.model
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
+
 /**
  * Phân quyền trong Playlist cộng tác:
  * - [OWNER]: Chủ playlist (toàn quyền: xóa playlist, mời/xóa thành viên, sửa thông tin, thêm/xóa/sắp xếp bài hát).
@@ -8,11 +11,12 @@ package ntu.ntth.grandsoniq.core.model
  */
 enum class PlaylistRole(
     val firestoreValue: String,
-    val displayNameVi: String
+    val displayNameVi: String,
+    @param:StringRes val displayNameRes: Int
 ) {
-    OWNER("owner", "Chủ playlist"),
-    EDITOR("editor", "Cộng tác viên"),
-    NONE("none", "Khách");
+    OWNER("owner", "Chủ playlist", R.string.playlist_role_owner),
+    EDITOR("editor", "Cộng tác viên", R.string.playlist_role_editor),
+    NONE("none", "Khách", R.string.playlist_role_none);
 
     companion object {
         fun fromFirestoreValue(raw: String?): PlaylistRole = when (raw?.trim()?.lowercase()) {

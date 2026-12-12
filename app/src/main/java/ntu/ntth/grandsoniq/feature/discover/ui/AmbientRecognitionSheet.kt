@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
@@ -233,7 +235,7 @@ internal fun AmbientRecognitionSheetContent(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "Nhận diện bài hát",
+                    text = stringResource(R.string.rec_source_title),
                     color = GrandSoniqTextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
@@ -242,7 +244,7 @@ internal fun AmbientRecognitionSheetContent(
             IconButton(onClick = onClose) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Đóng",
+                    contentDescription = stringResource(R.string.common_close),
                     tint = GrandSoniqTextMuted
                 )
             }
@@ -258,13 +260,13 @@ internal fun AmbientRecognitionSheetContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             RecognitionTabButton(
-                label = "Nhận diện",
+                label = stringResource(R.string.rec_tab_recognize),
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
                 modifier = Modifier.weight(1f)
             )
             RecognitionTabButton(
-                label = "Lịch sử (${state.history.size})",
+                label = stringResource(R.string.rec_tab_history, state.history.size),
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
                 modifier = Modifier.weight(1f)
@@ -382,7 +384,11 @@ private fun RecognitionCapturePane(
                     } else {
                         Icon(
                             imageVector = if (isListening) Icons.Rounded.Stop else Icons.Outlined.Mic,
-                            contentDescription = if (isListening) "Dừng nghe" else "Bắt đầu nghe",
+                            contentDescription = if (isListening) {
+                                stringResource(R.string.rec_stop_listening_desc)
+                            } else {
+                                stringResource(R.string.rec_start_listening_desc)
+                            },
                             tint = if (isListening) GrandSoniqOnAccent else GrandSoniqAccent,
                             modifier = Modifier.size(36.dp)
                         )
@@ -392,7 +398,7 @@ private fun RecognitionCapturePane(
         }
 
         Text(
-            text = state.statusHint,
+            text = state.statusHint.ifBlank { stringResource(R.string.rec_hint_idle) },
             color = if (state.phase == RecognitionPhase.ERROR) GrandSoniqError else GrandSoniqTextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
@@ -402,7 +408,7 @@ private fun RecognitionCapturePane(
         if (isListening) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onCancel) {
-                    Text("Hủy", color = GrandSoniqTextPrimary)
+                    Text(stringResource(R.string.common_cancel), color = GrandSoniqTextPrimary)
                 }
                 Button(
                     onClick = onStopEarly,
@@ -411,7 +417,7 @@ private fun RecognitionCapturePane(
                         contentColor = GrandSoniqOnAccent
                     )
                 ) {
-                    Text("Tìm ngay", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.rec_find_now), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -436,7 +442,11 @@ private fun RecognitionCapturePane(
                 value = state.queryText,
                 onValueChange = onQueryChange,
                 placeholder = {
-                    Text("Hoặc nhập vài từ lời bài hát…", color = GrandSoniqTextMuted, fontSize = 13.sp)
+                    Text(
+                        stringResource(R.string.rec_lyrics_placeholder),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp
+                    )
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -458,7 +468,7 @@ private fun RecognitionCapturePane(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "Đối chiếu theo lời",
+                    contentDescription = stringResource(R.string.rec_match_by_lyrics_desc),
                     tint = GrandSoniqOnAccent
                 )
             }
@@ -507,7 +517,7 @@ private fun MatchedSongResultCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = record.artistName.ifBlank { "Nghệ sĩ" },
+                        text = record.artistName.ifBlank { stringResource(R.string.common_artist) },
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -530,7 +540,7 @@ private fun MatchedSongResultCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Nghe ngay", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.rec_listen_now), fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onAddToPlaylist,
@@ -573,13 +583,13 @@ private fun RecognitionHistoryPane(
                 modifier = Modifier.size(40.dp)
             )
             Text(
-                text = "Chưa có bài hát nào được nhận diện",
+                text = stringResource(R.string.rec_history_empty_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Các bài hát nhận diện thành công sẽ được lưu tại đây để bạn nghe lại hoặc thêm vào playlist.",
+                text = stringResource(R.string.rec_history_empty_desc),
                 color = GrandSoniqTextMuted,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center
@@ -594,15 +604,21 @@ private fun RecognitionHistoryPane(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "${history.size} bài đã nhận diện",
+            text = stringResource(R.string.rec_history_count, history.size),
             color = GrandSoniqTextMuted,
             fontSize = 13.sp
         )
         TextButton(onClick = onClearHistory) {
-            Text("Xóa tất cả", color = GrandSoniqAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                stringResource(R.string.search_clear_all),
+                color = GrandSoniqAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 
+    val historyContext = LocalContext.current
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
@@ -635,8 +651,9 @@ private fun RecognitionHistoryPane(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val artistText = record.artistName.ifBlank { stringResource(R.string.common_artist) }
                     Text(
-                        text = "${record.artistName.ifBlank { "Nghệ sĩ" }} · ${DateTimeUtils.formatRelativeTime(record.recognizedAt)}",
+                        text = "$artistText · ${DateTimeUtils.formatRelativeTime(historyContext, record.recognizedAt)}",
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -649,7 +666,7 @@ private fun RecognitionHistoryPane(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Nghe ngay",
+                        contentDescription = stringResource(R.string.rec_listen_now),
                         tint = GrandSoniqAccent
                     )
                 }
@@ -659,7 +676,7 @@ private fun RecognitionHistoryPane(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = "Thêm vào playlist",
+                        contentDescription = stringResource(R.string.rec_add_to_playlist_desc),
                         tint = GrandSoniqTextPrimary
                     )
                 }
@@ -669,7 +686,7 @@ private fun RecognitionHistoryPane(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Xóa",
+                        contentDescription = stringResource(R.string.common_delete),
                         tint = GrandSoniqTextMuted
                     )
                 }
@@ -678,8 +695,9 @@ private fun RecognitionHistoryPane(
     }
 }
 
+@Composable
 private fun matchSourceLabel(source: String): String = when (source) {
-    "audd", "audd_catalog" -> "Nhận diện âm thanh (AudD)"
-    "lyrics_match" -> "Khớp lời bài hát"
-    else -> "Khớp từ kho GrandSoniq"
+    "audd", "audd_catalog" -> stringResource(R.string.rec_source_audd)
+    "lyrics_match" -> stringResource(R.string.rec_source_lyrics)
+    else -> stringResource(R.string.rec_source_catalog)
 }

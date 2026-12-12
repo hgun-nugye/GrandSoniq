@@ -5,6 +5,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -76,7 +77,10 @@ internal class MusicDnaRepository(
     }
 
     suspend fun getWeeklyMusicDna(friendTopArtists: Set<String> = emptySet()): Result<WeeklyMusicDna> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val weekKey = currentWeekKey()
         val snap = db.collection("users").document(myUid)
             .collection("weeklyDna").document(weekKey).get().await()

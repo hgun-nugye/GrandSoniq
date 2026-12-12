@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
@@ -35,7 +37,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private val offlineRepository: OfflineRepository,
     private val offlineMusic: OfflineMusicRepository,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
@@ -77,7 +80,9 @@ class PlaylistDetailViewModel @Inject constructor(
                     .getOrDefault(false)
                 if (joined) {
                     _uiState.update {
-                        it.copy(feedbackMessage = "Bạn đã tham gia cộng tác playlist")
+                        it.copy(
+                            feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_joined_collab)
+                        )
                     }
                 }
             }
@@ -86,7 +91,8 @@ class PlaylistDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải playlist"
+                            errorMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_load)
                         )
                     }
                 }
@@ -186,12 +192,21 @@ class PlaylistDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isSaved = saved,
-                            feedbackMessage = if (saved) "Đã lưu playlist vào thư viện" else "Đã bỏ lưu playlist"
+                            feedbackMessage = if (saved) {
+                                appLocaleManager.getString(R.string.playlist_msg_saved)
+                            } else {
+                                appLocaleManager.getString(R.string.playlist_msg_unsaved)
+                            }
                         )
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể lưu playlist") }
+                    _uiState.update {
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_save)
+                        )
+                    }
                 }
         }
     }
@@ -212,16 +227,22 @@ class PlaylistDetailViewModel @Inject constructor(
             }
             if (legacyToRemove.size == unique.size && unique.isNotEmpty()) {
                 offlineMusic.toggle(legacyToRemove)
-                _uiState.update { it.copy(feedbackMessage = "Đã xóa bản tải xuống") }
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.download_removed_msg))
+                }
                 return@launch
             }
             when (val outcome = offlineRepository.toggleDownloads(unique)) {
                 is BatchDownloadOutcome.PremiumRequired -> onPremiumRequired()
                 BatchDownloadOutcome.Removed -> {
                     if (legacyToRemove.isNotEmpty()) offlineMusic.toggle(legacyToRemove)
-                    _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                    _uiState.update {
+                        it.copy(feedbackMessage = outcome.feedbackMessage(appLocaleManager))
+                    }
                 }
-                else -> _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                else -> _uiState.update {
+                    it.copy(feedbackMessage = outcome.feedbackMessage(appLocaleManager))
+                }
             }
         }
     }
@@ -235,7 +256,11 @@ class PlaylistDetailViewModel @Inject constructor(
                         val next = if (nowFav) state.favoriteSongIds + song.id else state.favoriteSongIds - song.id
                         state.copy(
                             favoriteSongIds = next,
-                            feedbackMessage = if (nowFav) "Đã thêm vào Yêu thích" else "Đã bỏ khỏi Yêu thích"
+                            feedbackMessage = if (nowFav) {
+                                appLocaleManager.getString(R.string.song_favorite_added)
+                            } else {
+                                appLocaleManager.getString(R.string.song_favorite_removed)
+                            }
                         )
                     }
                 }
@@ -246,7 +271,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.canManageMembers) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời cộng sự")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_invite))
             }
             return
         }
@@ -254,7 +279,7 @@ class PlaylistDetailViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     showShareSheet = false,
-                    feedbackMessage = "Chuyển playlist sang Công khai để mời cộng tác"
+                    feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_make_public_collab)
                 )
             }
             return
@@ -275,7 +300,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist hoặc biên tập mới được sắp xếp")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_reorder_permission))
             }
             return
         }
@@ -289,7 +314,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val uid = state.currentUserUid.ifBlank { repository.currentUid() }
         if (!PlaylistPermissionChecker.canChangeMemberRole(state.playlist, uid, memberUid, newRole)) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền thay đổi vai trò thành viên")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_role))
             }
             return
         }
@@ -297,12 +322,20 @@ class PlaylistDetailViewModel @Inject constructor(
             runCatching { repository.updateMemberRole(id, memberUid, newRole) }
                 .onSuccess {
                     _uiState.update {
-                        it.copy(feedbackMessage = "Đã cập nhật vai trò thành ${newRole.displayNameVi}")
+                        it.copy(
+                            feedbackMessage = appLocaleManager.getString(
+                                R.string.playlist_msg_role_updated,
+                                appLocaleManager.getString(newRole.displayNameRes)
+                            )
+                        )
                     }
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể thay đổi vai trò")
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_change_role)
+                        )
                     }
                 }
         }
@@ -315,7 +348,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val uid = state.currentUserUid.ifBlank { repository.currentUid() }
         if (!PlaylistPermissionChecker.canRemoveMember(state.playlist, uid, memberUid)) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa thành viên")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_remove_member))
             }
             return
         }
@@ -323,12 +356,15 @@ class PlaylistDetailViewModel @Inject constructor(
             runCatching { repository.removeMember(id, memberUid) }
                 .onSuccess {
                     _uiState.update {
-                        it.copy(feedbackMessage = "Đã xóa thành viên khỏi playlist")
+                        it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_member_removed))
                     }
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa thành viên")
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_remove_member)
+                        )
                     }
                 }
         }
@@ -338,7 +374,7 @@ class PlaylistDetailViewModel @Inject constructor(
         if (!visible && _uiState.value.isUpdatingPlaylist) return
         if (visible && !_uiState.value.canEditMetadata) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa thông tin playlist")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_edit_info))
             }
             return
         }
@@ -362,9 +398,9 @@ class PlaylistDetailViewModel @Inject constructor(
                     it.copy(
                         showShareSheet = false,
                         feedbackMessage = if (state.canEditMetadata) {
-                            "Chuyển playlist sang Công khai để chia sẻ"
+                            appLocaleManager.getString(R.string.playlist_msg_make_public_share)
                         } else {
-                            "Playlist riêng tư không thể chia sẻ"
+                            appLocaleManager.getString(R.string.playlist_msg_private_no_share)
                         }
                     )
                 }
@@ -377,7 +413,7 @@ class PlaylistDetailViewModel @Inject constructor(
     fun setDeleteConfirmVisible(visible: Boolean) {
         if (visible && !_uiState.value.canDelete) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa playlist")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_delete))
             }
             return
         }
@@ -389,7 +425,9 @@ class PlaylistDetailViewModel @Inject constructor(
         val pl = state.playlist
         if (pl.id.isBlank()) return
         if (!state.canEditMetadata) {
-            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền thay đổi chế độ hiển thị") }
+            _uiState.update {
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_visibility))
+            }
             return
         }
         val nextPublic = !pl.isPublic
@@ -407,11 +445,20 @@ class PlaylistDetailViewModel @Inject constructor(
                     it.copy(
                         canShare = nextPublic,
                         showShareSheet = it.showShareSheet && nextPublic,
-                        feedbackMessage = if (nextPublic) "Đã đặt thành danh sách phát công khai" else "Đã đặt thành riêng tư"
+                        feedbackMessage = if (nextPublic) {
+                            appLocaleManager.getString(R.string.playlist_msg_set_public)
+                        } else {
+                            appLocaleManager.getString(R.string.playlist_msg_set_private)
+                        }
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể cập nhật trạng thái") }
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.playlist_err_update_status)
+                    )
+                }
             }
         }
     }
@@ -421,7 +468,9 @@ class PlaylistDetailViewModel @Inject constructor(
         val pl = state.playlist
         if (pl.id.isBlank()) return
         if (!state.canEditMetadata) {
-            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền bật/tắt cộng tác") }
+            _uiState.update {
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_collab))
+            }
             return
         }
         if (pl.isCollaborative == enabled) return
@@ -440,9 +489,9 @@ class PlaylistDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         feedbackMessage = if (enabled) {
-                            "Đã bật chế độ mời cộng sự"
+                            appLocaleManager.getString(R.string.playlist_msg_collab_enabled)
                         } else {
-                            "Đã tắt chế độ mời cộng sự"
+                            appLocaleManager.getString(R.string.playlist_msg_collab_disabled)
                         }
                     )
                 }
@@ -450,7 +499,8 @@ class PlaylistDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         playlist = it.playlist.copy(isCollaborative = previousValue),
-                        feedbackMessage = err.localizedMessage ?: "Không thể cập nhật"
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.playlist_err_update)
                     )
                 }
             }
@@ -474,7 +524,9 @@ class PlaylistDetailViewModel @Inject constructor(
         val trimmedName = name.trim()
         if (id.isBlank() || trimmedName.isBlank()) return
         if (!state.canEditMetadata) {
-            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa playlist") }
+            _uiState.update {
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_edit))
+            }
             return
         }
         viewModelScope.launch {
@@ -486,7 +538,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = "Không có kết nối mạng"
+                                editErrorMessage = appLocaleManager.getString(R.string.download_err_no_network)
                             )
                         }
                         return@launch
@@ -496,7 +548,8 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên"
+                                editErrorMessage = err.localizedMessage
+                                    ?: appLocaleManager.getString(R.string.playlist_err_upload_cover)
                             )
                         }
                         return@launch
@@ -528,9 +581,9 @@ class PlaylistDetailViewModel @Inject constructor(
                             showEditDialog = false,
                             editErrorMessage = null,
                             feedbackMessage = if (uploadedCoverUrl != null) {
-                                "Đã cập nhật ảnh bìa và playlist"
+                                appLocaleManager.getString(R.string.playlist_msg_updated_with_cover)
                             } else {
-                                "Đã cập nhật playlist"
+                                appLocaleManager.getString(R.string.playlist_msg_updated)
                             }
                         )
                     }
@@ -538,7 +591,8 @@ class PlaylistDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isUpdatingPlaylist = false,
-                            editErrorMessage = err.localizedMessage ?: "Không thể lưu thay đổi lên Firestore"
+                            editErrorMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_save_changes)
                         )
                     }
                 }
@@ -553,7 +607,7 @@ class PlaylistDetailViewModel @Inject constructor(
     fun setAddSongsSheetVisible(visible: Boolean) {
         if (visible && !_uiState.value.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Bạn chỉ có quyền xem playlist này")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_view_only))
             }
             return
         }
@@ -566,7 +620,7 @@ class PlaylistDetailViewModel @Inject constructor(
         if (id.isBlank() || song.id.isBlank()) return
         if (!state.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Bạn không có quyền thêm bài hát vào playlist này")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_no_add_perm))
             }
             return
         }
@@ -592,7 +646,12 @@ class PlaylistDetailViewModel @Inject constructor(
                 runCatching { repository.addSongToPlaylist(id, song) }
                     .onSuccess {
                         _uiState.update { current ->
-                            current.copy(feedbackMessage = "Đã thêm \"${song.title}\" vào playlist")
+                            current.copy(
+                                feedbackMessage = appLocaleManager.getString(
+                                    R.string.playlist_msg_song_added,
+                                    song.title
+                                )
+                            )
                         }
                     }
                     .onFailure { err ->
@@ -603,7 +662,8 @@ class PlaylistDetailViewModel @Inject constructor(
                                 playlist = current.playlist.copy(
                                     songIds = current.playlist.songIds.filterNot { it == song.id }
                                 ),
-                                feedbackMessage = err.localizedMessage ?: "Không thể thêm bài hát"
+                                feedbackMessage = err.localizedMessage
+                                    ?: appLocaleManager.getString(R.string.playlist_err_add_song)
                             )
                         }
                     }
@@ -622,7 +682,7 @@ class PlaylistDetailViewModel @Inject constructor(
         if (id.isBlank()) return
         if (!state.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Bạn không có quyền xóa bài hát khỏi playlist này")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_no_remove_perm))
             }
             return
         }
@@ -630,12 +690,20 @@ class PlaylistDetailViewModel @Inject constructor(
             runCatching { repository.removeSongFromPlaylist(id, song.id) }
                 .onSuccess {
                     _uiState.update { current ->
-                        current.copy(feedbackMessage = "Đã xóa \"${song.title}\" khỏi playlist")
+                        current.copy(
+                            feedbackMessage = appLocaleManager.getString(
+                                R.string.playlist_msg_song_removed,
+                                song.title
+                            )
+                        )
                     }
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa bài hát")
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_remove_song)
+                        )
                     }
                 }
         }
@@ -689,14 +757,17 @@ class PlaylistDetailViewModel @Inject constructor(
                     expectedVersion = expectedVersion
                 )
             }.onSuccess {
-                _uiState.update { it.copy(feedbackMessage = "Đã lưu thứ tự bài hát") }
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_order_saved))
+                }
             }.onFailure { err ->
                 // Revert to previous server order on failure/conflict; real-time listener also refreshes latest snapshot
                 _uiState.update {
                     it.copy(
                         songs = originalSongs,
                         playlist = it.playlist.copy(songIds = originalIds),
-                        feedbackMessage = err.localizedMessage ?: "Không thể cập nhật thứ tự bài hát"
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.playlist_err_update_order)
                     )
                 }
             }
@@ -720,7 +791,7 @@ class PlaylistDetailViewModel @Inject constructor(
         if (id.isBlank()) return
         if (!state.canDelete) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa playlist")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_delete))
             }
             return
         }
@@ -730,7 +801,12 @@ class PlaylistDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(showDeleteConfirmDialog = false, isDeleted = true) }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa playlist") }
+                    _uiState.update {
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.playlist_err_delete)
+                        )
+                    }
                 }
         }
     }

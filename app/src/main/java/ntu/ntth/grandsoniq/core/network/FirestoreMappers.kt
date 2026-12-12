@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.core.network
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
@@ -114,6 +115,7 @@ private inline fun <T> DocumentSnapshot.mapSafely(
 }
 
 fun DocumentSnapshot.toUserSafe(): User? = mapSafely(::mapToUser)
+fun DocumentSnapshot.toUserSettingsSafe(): UserSettings? = mapSafely { _, data -> mapToUserSettings(data) }
 fun DocumentSnapshot.toSongSafe(): Song? = mapSafely(::mapToSong)
 fun DocumentSnapshot.toPlaylistSafe(): Playlist? = mapSafely(::mapToPlaylist)
 fun DocumentSnapshot.toArtistSafe(): Artist? = mapSafely(::mapToArtist)
@@ -169,17 +171,22 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         followingArtistIds = data.strList("followingArtistIds"),
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),
-        settings = UserSettings(
-            audioQuality = rawSettings.schemaStr("audio_quality", "audioQuality", "high"),
-            wifiOnlyDownload = rawSettings.schemaBool("wifi_only_download", "wifiOnlyDownload", true),
-            dataSaver = rawSettings.schemaBool("data_saver", "dataSaver", false),
-            notifAccountSecurity = rawSettings.schemaBool("notif_account_security", "notifAccountSecurity", true),
-            notifNewReleases = rawSettings.schemaBool("notif_new_releases", "notifNewReleases", true),
-            notifPremiumUpdates = rawSettings.schemaBool("notif_premium_updates", "notifPremiumUpdates", true),
-            notifSystemAnnouncements = rawSettings.schemaBool("notif_system_announcements", "notifSystemAnnouncements", true)
-        )
+        settings = mapToUserSettings(rawSettings)
     )
 }
+
+internal fun mapToUserSettings(data: Map<String, Any?>): UserSettings = UserSettings(
+    languageCode = AppLanguage.fromCode(
+        data.schemaStr("language_code", "languageCode", AppLanguage.DEFAULT_CODE)
+    ).code,
+    audioQuality = data.schemaStr("audio_quality", "audioQuality", "high"),
+    wifiOnlyDownload = data.schemaBool("wifi_only_download", "wifiOnlyDownload", true),
+    dataSaver = data.schemaBool("data_saver", "dataSaver", false),
+    notifAccountSecurity = data.schemaBool("notif_account_security", "notifAccountSecurity", true),
+    notifNewReleases = data.schemaBool("notif_new_releases", "notifNewReleases", true),
+    notifPremiumUpdates = data.schemaBool("notif_premium_updates", "notifPremiumUpdates", true),
+    notifSystemAnnouncements = data.schemaBool("notif_system_announcements", "notifSystemAnnouncements", true)
+)
 
 private fun Map<String, Any?>.schemaValue(current: String, legacy: String): Any? =
     if (containsKey(current)) this[current] else this[legacy]

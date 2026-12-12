@@ -175,12 +175,12 @@ fun OfflineScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Quay lại",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
             }
             Text(
-                text = "Quản lý tải xuống",
+                text = stringResource(R.string.offline_screen_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
@@ -189,7 +189,7 @@ fun OfflineScreen(
             if (state.downloadedSongs.isNotEmpty()) {
                 TextButton(onClick = onOpenClearAllDialog) {
                     Text(
-                        text = "Xóa hết",
+                        text = stringResource(R.string.offline_clear_all),
                         color = GrandSoniqAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -241,13 +241,13 @@ fun OfflineScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Chỉ tải qua Wi-Fi",
+                                text = stringResource(R.string.offline_wifi_only_title),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Tiết kiệm dữ liệu di động",
+                                text = stringResource(R.string.offline_wifi_only_subtitle),
                                 color = GrandSoniqTextMuted,
                                 fontSize = 13.sp
                             )
@@ -276,13 +276,13 @@ fun OfflineScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Chất lượng tải",
+                                text = stringResource(R.string.offline_quality_title),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "${state.audioQuality.label} · ${state.audioQuality.description}",
+                                text = "${stringResource(state.audioQuality.labelRes)} · ${stringResource(state.audioQuality.descriptionRes)}",
                                 color = GrandSoniqTextMuted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -310,7 +310,7 @@ fun OfflineScreen(
             if (state.downloadingSongIds.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Đang tải (${state.downloadingSongIds.size})",
+                        text = stringResource(R.string.offline_downloading_section, state.downloadingSongIds.size),
                         color = GrandSoniqTextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -333,7 +333,7 @@ fun OfflineScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Đang tải bài hát ($songId)...",
+                                text = stringResource(R.string.offline_downloading_song, songId),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -341,7 +341,7 @@ fun OfflineScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Đang lưu tệp âm thanh vào bộ nhớ thiết bị",
+                                text = stringResource(R.string.offline_downloading_saving),
                                 color = GrandSoniqTextMuted,
                                 fontSize = 12.sp
                             )
@@ -352,7 +352,7 @@ fun OfflineScreen(
 
             item {
                 Text(
-                    text = "Đã tải (${state.downloadedSongs.size})",
+                    text = stringResource(R.string.offline_downloaded_section, state.downloadedSongs.size),
                     color = GrandSoniqTextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
@@ -416,7 +416,12 @@ fun OfflineScreen(
             onDismissRequest = onDismissQualityDialog,
             containerColor = GrandSoniqPanel,
             titleContentColor = GrandSoniqTextPrimary,
-            title = { Text("Chất lượng tải xuống", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    stringResource(R.string.offline_quality_dialog_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AudioQuality.entries.forEach { quality ->
@@ -439,13 +444,13 @@ fun OfflineScreen(
                             )
                             Column {
                                 Text(
-                                    text = quality.label,
+                                    text = stringResource(quality.labelRes),
                                     color = GrandSoniqTextPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = quality.description,
+                                    text = stringResource(quality.descriptionRes),
                                     color = GrandSoniqTextMuted,
                                     fontSize = 12.sp
                                 )
@@ -456,7 +461,11 @@ fun OfflineScreen(
             },
             confirmButton = {
                 TextButton(onClick = onDismissQualityDialog) {
-                    Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.common_close),
+                        color = GrandSoniqAccent,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -464,9 +473,13 @@ fun OfflineScreen(
 
     if (state.showClearAllDialog) {
         GrandSoniqConfirmDialog(
-            title = "Xóa toàn bộ nhạc đã tải?",
-            message = "Toàn bộ ${state.downloadedSongs.size} bài hát đã lưu trên máy (${StorageManager.formatSize(state.usedBytes)}) sẽ bị xóa khỏi bộ nhớ.",
-            confirmText = "Xóa hết",
+            title = stringResource(R.string.offline_clear_all_dialog_title),
+            message = stringResource(
+                R.string.offline_clear_all_dialog_message,
+                state.downloadedSongs.size,
+                StorageManager.formatSize(state.usedBytes)
+            ),
+            confirmText = stringResource(R.string.offline_clear_all),
             isDestructive = true,
             onConfirm = onConfirmClearAll,
             onDismiss = onDismissClearAllDialog
@@ -500,7 +513,7 @@ private fun StorageSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Dung lượng lưu trữ",
+                text = stringResource(R.string.offline_storage_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -524,7 +537,7 @@ private fun StorageSummaryCard(
         )
 
         Text(
-            text = "Nhạc GrandSoniq đang dùng $usedText · Còn trống $freeText trên thiết bị",
+            text = stringResource(R.string.offline_storage_summary, usedText, freeText),
             color = GrandSoniqTextMuted,
             fontSize = 13.sp,
             lineHeight = 18.sp
@@ -538,9 +551,9 @@ private fun NetworkConstraintBanner(
     isWifiOnly: Boolean
 ) {
     val message = if (!isOnline) {
-        "Thiết bị đang ngoại tuyến — bạn vẫn có thể phát các bài hát đã tải ở bên dưới."
+        stringResource(R.string.offline_banner_offline)
     } else if (isWifiOnly) {
-        "Đang dùng dữ liệu di động và chế độ \"Chỉ tải qua Wi-Fi\" đang bật."
+        stringResource(R.string.offline_banner_wifi_waiting)
     } else {
         return
     }
@@ -629,13 +642,13 @@ private fun DownloadedSongRow(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = "Đã tải",
+                        contentDescription = stringResource(R.string.common_downloaded),
                         tint = GrandSoniqOnAccent,
                         modifier = Modifier.size(11.dp)
                     )
                 }
                 Text(
-                    text = "${song.artistName.ifBlank { "Nghệ sĩ" }} · ${StorageManager.formatSize(song.fileSizeBytes)}",
+                    text = "${song.artistName.ifBlank { stringResource(R.string.common_artist) }} · ${StorageManager.formatSize(song.fileSizeBytes)}",
                     color = GrandSoniqTextMuted,
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -647,7 +660,7 @@ private fun DownloadedSongRow(
         IconButton(onClick = onDelete) {
             Icon(
                 imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Xóa bài hát đã tải",
+                contentDescription = stringResource(R.string.offline_delete_downloaded_desc),
                 tint = GrandSoniqTextMuted
             )
         }
@@ -706,13 +719,13 @@ private fun EmptyDownloadsCard() {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "Chưa có bài hát nào được tải xuống",
+            text = stringResource(R.string.offline_empty_downloads_title),
             color = GrandSoniqTextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Mở menu ⋮ ở bất kỳ bài hát nào và chọn \"Tải xuống nghe ngoại tuyến\" để lưu vào bộ nhớ thiết bị.",
+            text = stringResource(R.string.offline_empty_downloads_desc),
             color = GrandSoniqTextMuted,
             fontSize = 13.sp,
             lineHeight = 19.sp

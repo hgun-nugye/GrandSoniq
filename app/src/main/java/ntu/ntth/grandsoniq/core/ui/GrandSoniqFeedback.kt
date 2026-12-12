@@ -172,7 +172,15 @@ object GrandSoniqSnackbarGuard {
                 lower.contains("mất kết nối") ||
                 lower.contains("chưa kết nối") ||
                 lower.contains("không hợp lệ") ||
-                lower.contains("sai ") -> FeedbackType.ERROR
+                lower.contains("sai ") ||
+                lower.contains("error") ||
+                lower.contains("failed") ||
+                lower.contains("unable to") ||
+                lower.contains("could not") ||
+                lower.contains("expired") ||
+                lower.contains("locked") ||
+                lower.contains("invalid") ||
+                lower.contains("incorrect") -> FeedbackType.ERROR
 
             lower.contains("cảnh báo") ||
                 lower.contains("chưa được tải") ||
@@ -180,7 +188,14 @@ object GrandSoniqSnackbarGuard {
                 lower.contains("ngoại tuyến") ||
                 lower.contains("giới hạn") ||
                 lower.contains("vui lòng") ||
-                lower.contains("không đủ") -> FeedbackType.WARNING
+                lower.contains("không đủ") ||
+                lower.contains("warning") ||
+                lower.contains("offline") ||
+                lower.contains("not downloaded") ||
+                lower.contains("already in") ||
+                lower.contains("limit") ||
+                lower.contains("please ") ||
+                lower.contains("insufficient") -> FeedbackType.WARNING
 
             lower.contains("đã thêm") ||
                 lower.contains("đã lưu") ||
@@ -192,7 +207,18 @@ object GrandSoniqSnackbarGuard {
                 lower.contains("đã theo dõi") ||
                 lower.contains("đã bỏ theo dõi") ||
                 lower.contains("thành công") ||
-                lower.contains("đang phát") -> FeedbackType.SUCCESS
+                lower.contains("đang phát") ||
+                lower.contains("added") ||
+                lower.contains("saved") ||
+                lower.contains("updated") ||
+                lower.contains("deleted") ||
+                lower.contains("removed") ||
+                lower.contains("enabled") ||
+                lower.contains("disabled") ||
+                lower.contains("followed") ||
+                lower.contains("unfollowed") ||
+                lower.contains("success") ||
+                lower.contains("playing") -> FeedbackType.SUCCESS
 
             else -> FeedbackType.INFO
         }
@@ -468,7 +494,7 @@ fun GrandSoniqConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    dismissText: String = "Hủy",
+    dismissText: String = androidx.compose.ui.res.stringResource(ntu.ntth.grandsoniq.R.string.common_cancel),
     isDestructive: Boolean = false,
     isProcessing: Boolean = false,
     showIcon: Boolean = true

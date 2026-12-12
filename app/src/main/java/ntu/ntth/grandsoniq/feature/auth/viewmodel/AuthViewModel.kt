@@ -26,10 +26,13 @@ import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 
 sealed interface AuthUiEvent {
@@ -46,6 +49,8 @@ class AuthViewModel @Inject constructor(
     private val accessControlManager: AccessControlManager,
     val governanceService: AdminGovernanceService,
     private val networkMonitor: NetworkMonitor,
+    private val settingsRepository: SettingsRepository,
+    private val appLocaleManager: AppLocaleManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -56,8 +61,24 @@ class AuthViewModel @Inject constructor(
     val dailyUsage: StateFlow<DailyQuotaUsage> = accessControlManager.dailyUsage
     val denialEvents: SharedFlow<PermissionCheckResult.Denied> = accessControlManager.denialEvents
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val _uiState = MutableStateFlow(
+        AuthUiState(language = settingsRepository.language.value)
+    )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.language.collect { lang ->
+                _uiState.update { it.copy(language = lang) }
+            }
+        }
+    }
+
+    fun selectLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            settingsRepository.setLanguage(language)
+        }
+    }
 
     private val _events = MutableSharedFlow<AuthUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<AuthUiEvent> = _events.asSharedFlow()
@@ -118,7 +139,7 @@ class AuthViewModel @Inject constructor(
     fun submitForgotPassword() {
         val email = _uiState.value.resetPasswordEmail.trim()
         if (!isValidEmail(email)) {
-            emitMessage("Vui lòng nhập email hợp lệ để đặt lại mật khẩu")
+            emitMessage(appLocaleManager.getString(R.string.auth_invalid_email_reset))
             return
         }
         viewModelScope.launch {
@@ -126,11 +147,17 @@ class AuthViewModel @Inject constructor(
             authRepository.sendPasswordResetEmail(email)
                 .onSuccess {
                     _uiState.update { it.copy(isLoading = false, showForgotPasswordDialog = false) }
-                    _events.emit(AuthUiEvent.ShowMessage("Đã gửi email đặt lại mật khẩu tới $email"))
+                    _events.emit(
+                        AuthUiEvent.ShowMessage(appLocaleManager.getString(R.string.auth_reset_email_sent, email))
+                    )
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(isLoading = false) }
-                    _events.emit(AuthUiEvent.ShowMessage(err.localizedMessage ?: "Không gửi được email đặt lại mật khẩu"))
+                    _events.emit(
+                        AuthUiEvent.ShowMessage(
+                            err.localizedMessage ?: appLocaleManager.getString(R.string.auth_reset_email_failed)
+                        )
+                    )
                 }
         }
     }
@@ -141,11 +168,11 @@ class AuthViewModel @Inject constructor(
         val email = state.email.trim()
         when {
             !isValidEmail(email) -> {
-                _uiState.update { it.copy(errorMessage = "Vui lòng nhập địa chỉ email hợp lệ") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_invalid_email)) }
                 return
             }
             state.password.length < 6 -> {
-                _uiState.update { it.copy(errorMessage = "Mật khẩu cần tối thiểu 6 ký tự") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_password_too_short)) }
                 return
             }
         }
@@ -158,13 +185,20 @@ class AuthViewModel @Inject constructor(
                         PermissionChecker.isLocked(user) -> {
                             _events.emit(
                                 AuthUiEvent.ShowMessage(
-                                    "Tài khoản đang bị khóa (${user.lockReason.ifBlank { "liên hệ Admin" }}). Thao tác sẽ bị chặn."
+                                    appLocaleManager.getString(
+                                        R.string.auth_locked_login_notice,
+                                        user.lockReason.ifBlank {
+                                            appLocaleManager.getString(R.string.auth_locked_contact_admin)
+                                        }
+                                    )
                                 )
                             )
                         }
                         PermissionChecker.isPremiumExpired(user) -> {
                             _events.emit(
-                                AuthUiEvent.ShowMessage("Gói Premium đã hết hạn — quyền nghe tạm hạ về Free.")
+                                AuthUiEvent.ShowMessage(
+                                    appLocaleManager.getString(R.string.auth_premium_expired_login_notice)
+                                )
                             )
                         }
                     }
@@ -172,7 +206,10 @@ class AuthViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(isLoading = false, errorMessage = err.localizedMessage ?: "Đăng nhập thất bại")
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.auth_login_failed)
+                        )
                     }
                 }
         }
@@ -185,19 +222,19 @@ class AuthViewModel @Inject constructor(
         val email = state.email.trim()
         when {
             name.isBlank() -> {
-                _uiState.update { it.copy(errorMessage = "Vui lòng nhập tên hiển thị") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_missing_display_name)) }
                 return
             }
             !isValidEmail(email) -> {
-                _uiState.update { it.copy(errorMessage = "Vui lòng nhập địa chỉ email hợp lệ") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_invalid_email)) }
                 return
             }
             state.password.length < 6 -> {
-                _uiState.update { it.copy(errorMessage = "Mật khẩu cần tối thiểu 6 ký tự") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_password_too_short)) }
                 return
             }
             state.confirmPassword != state.password -> {
-                _uiState.update { it.copy(errorMessage = "Mật khẩu xác nhận không khớp") }
+                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_password_mismatch)) }
                 return
             }
         }
@@ -220,7 +257,7 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Đăng ký thất bại"
+                            errorMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.auth_register_failed)
                         )
                     }
                 }
@@ -243,7 +280,7 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Đăng nhập Facebook thất bại"
+                            errorMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.auth_facebook_failed)
                         )
                     }
                 }
@@ -252,7 +289,7 @@ class AuthViewModel @Inject constructor(
 
     fun onFacebookCancelled() {
         _uiState.update { it.copy(isLoading = false) }
-        emitMessage("Đã hủy đăng nhập Facebook")
+        emitMessage(appLocaleManager.getString(R.string.auth_facebook_cancelled))
     }
 
     fun onFacebookError(message: String) {
@@ -279,12 +316,12 @@ class AuthViewModel @Inject constructor(
                     when (error) {
                         is FirebaseNetworkException -> {
                             onGoogleLoginFinished()
-                            _events.emit(AuthUiEvent.ShowMessage(context.getString(R.string.auth_google_network_error)))
+                            _events.emit(AuthUiEvent.ShowMessage(appLocaleManager.getString(R.string.auth_google_network_error)))
                         }
                         is FirebaseAuthUserCollisionException -> onGoogleLoginFinished(
-                            "Email này đã được đăng ký bằng phương thức khác. Hãy dùng phương thức đăng nhập trước đây."
+                            appLocaleManager.getString(R.string.auth_google_collision)
                         )
-                        else -> onGoogleLoginFinished("Không đăng nhập được bằng Google. Hãy thử lại.")
+                        else -> onGoogleLoginFinished(appLocaleManager.getString(R.string.auth_google_sign_in_failed))
                     }
                 }
         }
@@ -297,20 +334,20 @@ class AuthViewModel @Inject constructor(
     private fun requireLoginNetwork(): Boolean {
         if (networkMonitor.currentStatus().isOnline) return true
         onGoogleLoginFinished()
-        emitMessage(context.getString(R.string.auth_login_network_required))
+        emitMessage(appLocaleManager.getString(R.string.auth_login_network_required))
         return false
     }
 
     fun signOut() {
         authRepository.signOut()
-        emitMessage("Đã đăng xuất tài khoản")
+        emitMessage(appLocaleManager.getString(R.string.auth_signed_out_message))
     }
 
     fun continueAsGuest() {
         authRepository.signOut()
         viewModelScope.launch {
-            _events.emit(AuthUiEvent.ShowMessage("Đang dùng chế độ Khách (Guest)"))
-            _events.emit(AuthUiEvent.AuthSuccess("Khách (Guest)", ""))
+            _events.emit(AuthUiEvent.ShowMessage(appLocaleManager.getString(R.string.auth_guest_mode_message)))
+            _events.emit(AuthUiEvent.AuthSuccess(appLocaleManager.getString(R.string.auth_guest_display_name), ""))
         }
     }
 

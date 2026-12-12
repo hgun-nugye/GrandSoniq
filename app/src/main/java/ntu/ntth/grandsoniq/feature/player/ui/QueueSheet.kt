@@ -56,11 +56,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
@@ -157,13 +159,14 @@ internal fun QueueSheetContent(
         ) {
             Column {
                 Text(
-                    text = "Danh sách chờ phát",
+                    text = stringResource(R.string.queue_title),
                     color = GrandSoniqTextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (queue.isEmpty()) "Trống" else "${queue.size} bài · Kéo thả để đổi thứ tự",
+                    text = if (queue.isEmpty()) stringResource(R.string.queue_empty_short)
+                    else stringResource(R.string.queue_drag_hint, queue.size),
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp
                 )
@@ -187,7 +190,7 @@ internal fun QueueSheetContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Lưu playlist",
+                            text = stringResource(R.string.queue_save_playlist_btn),
                             color = GrandSoniqAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -216,13 +219,13 @@ internal fun QueueSheetContent(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Autoplay (Tự phát bài tương tự)",
+                    text = stringResource(R.string.queue_autoplay_title),
                     color = GrandSoniqTextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Tự thêm & phát bài gợi ý khi hết hàng đợi",
+                    text = stringResource(R.string.queue_autoplay_subtitle),
                     color = GrandSoniqTextMuted,
                     fontSize = 11.sp
                 )
@@ -243,7 +246,7 @@ internal fun QueueSheetContent(
 
         if (queue.isEmpty()) {
             Text(
-                text = "Danh sách chờ đang trống.",
+                text = stringResource(R.string.queue_empty_card),
                 color = GrandSoniqTextMuted,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(vertical = 24.dp)
@@ -254,7 +257,7 @@ internal fun QueueSheetContent(
                 val activeAvailability = songPlaybackAvailability(activeSong)
                 val activeClick = songPlaybackAvailabilityClick(activeSong) { onPlayAt(currentIndex) }
                 Text(
-                    text = "Đang phát",
+                    text = stringResource(R.string.common_playing),
                     color = GrandSoniqAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -299,7 +302,7 @@ internal fun QueueSheetContent(
                         }
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                            contentDescription = if (isPlaying) "Đang phát" else "Đang tạm dừng",
+                            contentDescription = stringResource(if (isPlaying) R.string.common_playing else R.string.common_paused),
                             tint = GrandSoniqAccent,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
@@ -310,7 +313,7 @@ internal fun QueueSheetContent(
             }
 
             Text(
-                text = "Hàng đợi (${queue.size})",
+                text = stringResource(R.string.queue_heading_count, queue.size),
                 color = GrandSoniqTextMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -377,7 +380,7 @@ internal fun QueueSheetContent(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = "Kéo để đổi thứ tự",
+                            contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
                             tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
                             modifier = Modifier
                                 .padding(end = 6.dp)
@@ -430,7 +433,7 @@ internal fun QueueSheetContent(
                         if (index != currentIndex) {
                             IconButton(onClick = { onPlayAt(index) }) {
                                 Text(
-                                    text = "Phát",
+                                    text = stringResource(R.string.common_play),
                                     color = GrandSoniqAccent,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -440,7 +443,7 @@ internal fun QueueSheetContent(
                         IconButton(onClick = { onRemoveAt(index) }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Xóa khỏi hàng đợi",
+                                contentDescription = stringResource(R.string.queue_remove_item_desc),
                                 tint = GrandSoniqTextMuted
                             )
                         }
@@ -479,7 +482,7 @@ internal fun SaveQueueAsPlaylistDialog(
         titleContentColor = GrandSoniqTextPrimary,
         title = {
             Text(
-                text = "Lưu hàng đợi ($songCount bài)",
+                text = stringResource(R.string.queue_save_title, songCount),
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
             )
@@ -489,7 +492,7 @@ internal fun SaveQueueAsPlaylistDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Tên playlist mới") },
+                    label = { Text(stringResource(R.string.queue_playlist_name_label)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -497,7 +500,7 @@ internal fun SaveQueueAsPlaylistDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Mô tả (không bắt buộc)") },
+                    label = { Text(stringResource(R.string.queue_playlist_desc_label)) },
                     maxLines = 2,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -508,7 +511,7 @@ internal fun SaveQueueAsPlaylistDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Hiển thị công khai", color = GrandSoniqTextPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.queue_public_switch), color = GrandSoniqTextPrimary, fontSize = 14.sp)
                     Switch(
                         checked = isPublic,
                         onCheckedChange = { isPublic = it },
@@ -536,12 +539,12 @@ internal fun SaveQueueAsPlaylistDialog(
                     contentColor = GrandSoniqOnAccent
                 )
             ) {
-                Text("Lưu playlist", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.queue_save_playlist_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
             }
         }
     )

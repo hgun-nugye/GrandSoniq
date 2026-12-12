@@ -136,9 +136,9 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
 
                     GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
 
-                    val topArtistValue = state.dnaTopArtist.ifBlank { "Chưa có" }
-                    val minutesValue = if (state.dnaMinutes > 0L) "${state.dnaMinutes} phút" else "0 phút"
-                    val topGenreValue = state.dnaTopGenre.ifBlank { "Chưa có" }
+                    val topArtistValue = state.dnaTopArtist.ifBlank { context.getString(R.string.widget_dna_none) }
+                    val minutesValue = context.getString(R.string.widget_dna_minutes_value, state.dnaMinutes.toInt())
+                    val topGenreValue = state.dnaTopGenre.ifBlank { context.getString(R.string.widget_dna_none) }
 
                     if (isWide) {
                         GlanceRow(modifier = GlanceModifier.glanceFillMaxWidth()) {

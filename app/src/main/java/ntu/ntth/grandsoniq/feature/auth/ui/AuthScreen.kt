@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -67,6 +69,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -87,6 +93,7 @@ import kotlinx.coroutines.CancellationException
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccounts
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthMode
@@ -130,7 +137,7 @@ fun AuthRoute(
         if (viewModel.onGoogleLoginStarted()) {
             val resourceId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
             if (resourceId == 0) {
-                viewModel.onGoogleLoginFinished("Bản cài đặt này chưa được cấu hình đăng nhập Google.")
+                viewModel.onGoogleLoginFinished(resources.getString(R.string.auth_google_not_configured))
             } else {
                 coroutineScope.launch {
                     try {
@@ -142,7 +149,7 @@ fun AuthRoute(
                         ) {
                             viewModel.onGoogleTokenReceived(GoogleIdTokenCredential.createFrom(result.data).idToken)
                         } else {
-                            viewModel.onGoogleLoginFinished("Không nhận được thông tin đăng nhập Google.")
+                            viewModel.onGoogleLoginFinished(resources.getString(R.string.auth_google_missing_credential))
                         }
                     } catch (_: GetCredentialCancellationException) {
                         viewModel.onGoogleLoginFinished()
@@ -150,7 +157,7 @@ fun AuthRoute(
                         viewModel.onGoogleLoginFinished()
                         throw cancelled
                     } catch (_: Exception) {
-                        viewModel.onGoogleLoginFinished("Không mở được đăng nhập Google. Hãy thử lại.")
+                        viewModel.onGoogleLoginFinished(resources.getString(R.string.auth_google_launch_failed))
                     }
                 }
             }
@@ -195,7 +202,8 @@ fun AuthRoute(
             onGoogleClick = launchGoogleLogin,
             onFacebookClick = { if (viewModel.canStartSocialLogin()) launchFacebookLogin() },
             onDemoAccountClick = viewModel::loginWithDemoAccount,
-            onContinueAsGuest = viewModel::continueAsGuest
+            onContinueAsGuest = viewModel::continueAsGuest,
+            onLanguageSelected = viewModel::selectLanguage
         )
     }
 
@@ -230,7 +238,8 @@ fun AuthScreenContent(
     onGoogleClick: () -> Unit,
     onFacebookClick: () -> Unit,
     onDemoAccountClick: (DemoRoleAccount) -> Unit = {},
-    onContinueAsGuest: () -> Unit = {}
+    onContinueAsGuest: () -> Unit = {},
+    onLanguageSelected: (AppLanguage) -> Unit = {}
 ) {
     AnimatedContent(
         targetState = state.mode,
@@ -247,6 +256,8 @@ fun AuthScreenContent(
                 isPasswordVisible = state.isPasswordVisible,
                 isLoading = state.isLoading,
                 errorMessage = state.errorMessage,
+                currentLanguage = state.language,
+                onLanguageSelected = onLanguageSelected,
                 onBack = onBackFromLogin,
                 onEmailChanged = onEmailChanged,
                 onPasswordChanged = onPasswordChanged,
@@ -269,6 +280,8 @@ fun AuthScreenContent(
                 isConfirmPasswordVisible = state.isConfirmPasswordVisible,
                 isLoading = state.isLoading,
                 errorMessage = state.errorMessage,
+                currentLanguage = state.language,
+                onLanguageSelected = onLanguageSelected,
                 onBack = { onSwitchMode(AuthMode.LOGIN) },
                 onDisplayNameChanged = onDisplayNameChanged,
                 onEmailChanged = onEmailChanged,
@@ -303,26 +316,30 @@ fun LoginScreenContent(
     onSwitchToRegister: () -> Unit,
     modifier: Modifier = Modifier,
     onDemoAccountClick: (DemoRoleAccount) -> Unit = {},
-    onContinueAsGuest: () -> Unit = {}
+    onContinueAsGuest: () -> Unit = {},
+    currentLanguage: AppLanguage = AppLanguage.VI,
+    onLanguageSelected: (AppLanguage) -> Unit = {}
 ) {
     AuthPageContainer(
-        footerPromptText = "Chưa có tài khoản?",
-        footerActionText = "Đăng ký",
+        footerPromptText = stringResource(R.string.auth_no_account_prompt),
+        footerActionText = stringResource(R.string.auth_register_title),
         onFooterActionClick = onSwitchToRegister,
         modifier = modifier
     ) {
-        if (onBack != null) {
-            AuthTopBackButton(onBack = onBack)
-        } else {
-            Spacer(Modifier.height(28.dp))
-        }
+        AuthTopBar(
+            onBack = onBack,
+            currentLanguage = currentLanguage,
+            onLanguageSelected = onLanguageSelected
+        )
+
+        Spacer(Modifier.height(10.dp))
 
         AuthBrandHeader()
 
         Spacer(Modifier.height(24.dp))
 
         Text(
-            text = "Đăng nhập",
+            text = stringResource(R.string.auth_login_title),
             color = GrandSoniqTextPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold
@@ -331,10 +348,10 @@ fun LoginScreenContent(
         Spacer(Modifier.height(18.dp))
 
         AuthLabeledTextField(
-            label = "Email",
+            label = stringResource(R.string.auth_email_label),
             value = email,
             onValueChange = onEmailChanged,
-            placeholder = "ban@example.com",
+            placeholder = stringResource(R.string.auth_email_placeholder),
             keyboardType = KeyboardType.Email,
             imeAction = ImeAction.Next
         )
@@ -342,10 +359,10 @@ fun LoginScreenContent(
         Spacer(Modifier.height(14.dp))
 
         AuthLabeledTextField(
-            label = "Mật khẩu",
+            label = stringResource(R.string.auth_password_label),
             value = password,
             onValueChange = onPasswordChanged,
-            placeholder = "Nhập mật khẩu",
+            placeholder = stringResource(R.string.auth_password_placeholder),
             keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Done,
             isPasswordField = true,
@@ -358,7 +375,7 @@ fun LoginScreenContent(
 
         Box(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Quên mật khẩu?",
+                text = stringResource(R.string.auth_forgot_password),
                 color = GrandSoniqAccent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -382,7 +399,7 @@ fun LoginScreenContent(
         Spacer(Modifier.height(18.dp))
 
         AuthPrimaryButton(
-            text = "Đăng nhập",
+            text = stringResource(R.string.auth_login_title),
             isLoading = isLoading,
             onClick = onLoginClick
         )
@@ -394,7 +411,7 @@ fun LoginScreenContent(
         Spacer(Modifier.height(20.dp))
 
         SocialAuthButton(
-            text = "Tiếp tục với Google",
+            text = stringResource(R.string.auth_continue_google),
             enabled = !isLoading,
             onClick = onGoogleClick,
             leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
@@ -403,7 +420,7 @@ fun LoginScreenContent(
         Spacer(Modifier.height(12.dp))
 
         SocialAuthButton(
-            text = "Tiếp tục với Facebook",
+            text = stringResource(R.string.auth_continue_facebook),
             enabled = !isLoading,
             onClick = onFacebookClick,
             leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
@@ -421,7 +438,7 @@ fun LoginScreenContent(
             border = BorderStroke(1.dp, GrandSoniqDivider)
         ) {
             Text(
-                text = "Tiếp tục với tư cách Khách (Guest)",
+                text = stringResource(R.string.auth_continue_guest),
                 color = GrandSoniqTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
@@ -452,13 +469,13 @@ private fun DemoRoleLoginSection(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Tài khoản demo test phân quyền",
+            text = stringResource(R.string.auth_demo_section_title),
             color = GrandSoniqAccent,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Chạm 1 lần để đăng nhập nhanh (mật khẩu chung: ${DemoRoleAccounts.DEMO_PASSWORD})",
+            text = stringResource(R.string.auth_demo_section_subtitle, DemoRoleAccounts.DEMO_PASSWORD),
             color = GrandSoniqTextMuted,
             fontSize = 11.sp
         )
@@ -478,22 +495,22 @@ private fun DemoRoleLoginSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = preset.label,
+                        text = stringResource(preset.labelRes),
                         color = GrandSoniqTextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
                     DemoTagPill(
-                        text = preset.tierBadge,
-                        highlighted = preset.tierBadge == "Premium",
+                        text = stringResource(preset.tierBadgeRes),
+                        highlighted = preset.isPremiumBadge,
                         warning = preset.isRestricted
                     )
-                    preset.roleBadge?.let { role ->
-                        DemoTagPill(text = role, highlighted = true, warning = false)
+                    preset.roleBadgeRes?.let { roleRes ->
+                        DemoTagPill(text = stringResource(roleRes), highlighted = true, warning = false)
                     }
-                    preset.statusBadge?.let { st ->
-                        DemoTagPill(text = st, highlighted = false, warning = true)
+                    preset.statusBadgeRes?.let { statusRes ->
+                        DemoTagPill(text = stringResource(statusRes), highlighted = false, warning = true)
                     }
                 }
                 Text(
@@ -502,7 +519,7 @@ private fun DemoRoleLoginSection(
                     fontSize = 11.sp
                 )
                 Text(
-                    text = preset.description,
+                    text = stringResource(preset.descriptionRes),
                     color = GrandSoniqTextMuted,
                     fontSize = 11.sp
                 )
@@ -563,22 +580,30 @@ fun RegisterScreenContent(
     onGoogleClick: () -> Unit,
     onFacebookClick: () -> Unit,
     onSwitchToLogin: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentLanguage: AppLanguage = AppLanguage.VI,
+    onLanguageSelected: (AppLanguage) -> Unit = {}
 ) {
     AuthPageContainer(
-        footerPromptText = "Đã có tài khoản?",
-        footerActionText = "Đăng nhập",
+        footerPromptText = stringResource(R.string.auth_has_account_prompt),
+        footerActionText = stringResource(R.string.auth_login_title),
         onFooterActionClick = onSwitchToLogin,
         modifier = modifier
     ) {
-        AuthTopBackButton(onBack = onBack)
+        AuthTopBar(
+            onBack = onBack,
+            currentLanguage = currentLanguage,
+            onLanguageSelected = onLanguageSelected
+        )
+
+        Spacer(Modifier.height(10.dp))
 
         AuthBrandHeader()
 
         Spacer(Modifier.height(18.dp))
 
         Text(
-            text = "Đăng ký",
+            text = stringResource(R.string.auth_register_title),
             color = GrandSoniqTextPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold
@@ -587,10 +612,10 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(16.dp))
 
         AuthLabeledTextField(
-            label = "Tên hiển thị",
+            label = stringResource(R.string.auth_display_name_label),
             value = displayName,
             onValueChange = onDisplayNameChanged,
-            placeholder = "Nhập tên hiển thị",
+            placeholder = stringResource(R.string.auth_display_name_placeholder),
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Next
         )
@@ -598,10 +623,10 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(12.dp))
 
         AuthLabeledTextField(
-            label = "Email",
+            label = stringResource(R.string.auth_email_label),
             value = email,
             onValueChange = onEmailChanged,
-            placeholder = "ban@example.com",
+            placeholder = stringResource(R.string.auth_email_placeholder),
             keyboardType = KeyboardType.Email,
             imeAction = ImeAction.Next
         )
@@ -609,10 +634,10 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(12.dp))
 
         AuthLabeledTextField(
-            label = "Mật khẩu",
+            label = stringResource(R.string.auth_password_label),
             value = password,
             onValueChange = onPasswordChanged,
-            placeholder = "Tạo mật khẩu",
+            placeholder = stringResource(R.string.auth_create_password_placeholder),
             keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Next,
             isPasswordField = true,
@@ -623,10 +648,10 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(12.dp))
 
         AuthLabeledTextField(
-            label = "Xác nhận mật khẩu",
+            label = stringResource(R.string.auth_confirm_password_label),
             value = confirmPassword,
             onValueChange = onConfirmPasswordChanged,
-            placeholder = "Nhập lại mật khẩu",
+            placeholder = stringResource(R.string.auth_confirm_password_placeholder),
             keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Done,
             isPasswordField = true,
@@ -647,7 +672,7 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(18.dp))
 
         AuthPrimaryButton(
-            text = "Tạo tài khoản",
+            text = stringResource(R.string.auth_create_account),
             isLoading = isLoading,
             onClick = onCreateAccountClick
         )
@@ -659,7 +684,7 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(18.dp))
 
         SocialAuthButton(
-            text = "Đăng kí với Google",
+            text = stringResource(R.string.auth_register_google),
             enabled = !isLoading,
             onClick = onGoogleClick,
             leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
@@ -668,7 +693,7 @@ fun RegisterScreenContent(
         Spacer(Modifier.height(12.dp))
 
         SocialAuthButton(
-            text = "Đăng kí với Facebook",
+            text = stringResource(R.string.auth_register_facebook),
             enabled = !isLoading,
             onClick = onFacebookClick,
             leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
@@ -713,20 +738,89 @@ private fun AuthPageContainer(
 }
 
 @Composable
-private fun AuthTopBackButton(onBack: () -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(36.dp)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Quay lại",
-                tint = GrandSoniqTextPrimary
-            )
+private fun AuthTopBar(
+    onBack: (() -> Unit)?,
+    currentLanguage: AppLanguage,
+    onLanguageSelected: (AppLanguage) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        if (onBack != null) {
+            AuthTopBackButton(onBack = onBack)
+        } else {
+            Spacer(Modifier.size(36.dp))
         }
+        AuthLanguageSwitcher(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = onLanguageSelected
+        )
+    }
+}
+
+@Composable
+private fun AuthLanguageSwitcher(
+    currentLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
+    val switcherDesc = stringResource(R.string.auth_language_selector_desc)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(GrandSoniqPanel)
+            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(50))
+            .padding(3.dp)
+            .semantics { contentDescription = switcherDesc },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Language,
+            contentDescription = null,
+            tint = GrandSoniqTextMuted,
+            modifier = Modifier
+                .padding(start = 6.dp, end = 2.dp)
+                .size(15.dp)
+        )
+        listOf(
+            AppLanguage.VI to stringResource(R.string.language_name_vi),
+            AppLanguage.EN to stringResource(R.string.language_name_en)
+        ).forEach { (lang, label) ->
+            val selected = lang == currentLanguage
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (selected) GrandSoniqAccent else Color.Transparent)
+                    .clickable(role = Role.Button) {
+                        if (!selected) onSelectLanguage(lang)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) GrandSoniqOnAccent else GrandSoniqTextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthTopBackButton(onBack: () -> Unit) {
+    IconButton(
+        onClick = onBack,
+        modifier = Modifier.size(36.dp)
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.common_back),
+            tint = GrandSoniqTextPrimary
+        )
     }
 }
 
@@ -803,9 +897,9 @@ private fun AuthLabeledTextField(
                                 Icons.Outlined.VisibilityOff
                             },
                             contentDescription = if (isPasswordVisible) {
-                                "Ẩn mật khẩu"
+                                stringResource(R.string.auth_hide_password)
                             } else {
-                                "Hiện mật khẩu"
+                                stringResource(R.string.auth_show_password)
                             },
                             tint = GrandSoniqTextMuted
                         )
@@ -882,7 +976,7 @@ private fun AuthOrDivider() {
             color = GrandSoniqDivider
         )
         Text(
-            text = "hoặc",
+            text = stringResource(R.string.auth_or_divider),
             color = GrandSoniqTextMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 12.dp)
@@ -1067,14 +1161,14 @@ private fun ForgotPasswordDemoDialog(
         textContentColor = GrandSoniqTextMuted,
         title = {
             Text(
-                text = "Quên mật khẩu?",
+                text = stringResource(R.string.auth_forgot_password),
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.",
+                    text = stringResource(R.string.auth_forgot_password_desc),
                     fontSize = 13.sp
                 )
                 OutlinedTextField(
@@ -1082,7 +1176,7 @@ private fun ForgotPasswordDemoDialog(
                     onValueChange = onEmailChanged,
                     singleLine = true,
                     shape = AuthFieldShape,
-                    placeholder = { Text("ban@example.com") },
+                    placeholder = { Text(stringResource(R.string.auth_email_placeholder)) },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Done
@@ -1101,12 +1195,12 @@ private fun ForgotPasswordDemoDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Gửi liên kết", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.auth_send_reset_link), color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
             }
         }
     )

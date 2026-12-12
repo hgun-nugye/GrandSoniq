@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import org.json.JSONArray
@@ -33,6 +35,7 @@ import javax.inject.Singleton
 @Singleton
 class TierConfigAndQuotaRepository @Inject constructor(
     @ApplicationContext context: Context,
+    private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore
 ) {
@@ -166,7 +169,7 @@ class TierConfigAndQuotaRepository @Inject constructor(
      */
     suspend fun attemptQuotaResetTamperTest(): Result<String> {
         val uid = auth.currentUser?.uid
-            ?: return Result.success("Guest chưa đăng nhập: không có tài liệu quota để ghi.")
+            ?: return Result.success(appLocaleManager.getString(R.string.security_test_guest_quota))
         val todayKey = DailyQuotaUsage.currentUtcDateKey()
         return runCatching {
             firestore.collection(COLLECTION_USER_DAILY_USAGE)
@@ -181,15 +184,15 @@ class TierConfigAndQuotaRepository @Inject constructor(
                     SetOptions.merge()
                 )
                 .await()
-            "CẢNH BÁO: Reset quota thành công — cần triển khai firestore.rules mới để chặn client giảm bộ đếm!"
+            appLocaleManager.getString(R.string.security_test_quota_warning)
         }.recover { err ->
             val msg = err.localizedMessage.orEmpty()
             if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
                 msg.contains("Missing or insufficient permissions", ignoreCase = true)
             ) {
-                "An toàn (Server chặn thành công): Security Rules từ chối (PERMISSION_DENIED) khi client cố đặt lại lượt dùng về 0."
+                appLocaleManager.getString(R.string.security_test_quota_safe)
             } else {
-                "Bị từ chối trên server: $msg"
+                appLocaleManager.getString(R.string.security_test_server_rejected, msg)
             }
         }
     }
@@ -258,14 +261,20 @@ class TierConfigAndQuotaRepository @Inject constructor(
             PermissionCheckResult.Denied(
                 reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
                 message = "Đã hết ${reached.status.dailyLimit} lượt ${quotaType.displayName.lowercase()} hôm nay. Nâng cấp Premium hoặc quay lại vào ngày mai.",
-                quotaStatus = reached.status
+                quotaStatus = reached.status,
+                messageRes = R.string.denial_msg_quota_transaction_exhausted,
+                messageArgs = listOf(
+                    reached.status.dailyLimit ?: 0,
+                    StringResArg(quotaType.displayNameRes, lowercase = true)
+                )
             )
         } catch (err: Exception) {
             val msg = err.localizedMessage.orEmpty()
             if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
-                    message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc tài khoản không đủ quyền."
+                    message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc tài khoản không đủ quyền.",
+                    messageRes = R.string.denial_msg_quota_server_rejected
                 )
             } else {
                 PermissionCheckResult.Allowed

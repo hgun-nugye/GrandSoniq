@@ -209,7 +209,7 @@ internal fun FriendsScreen(
                             connections = connections,
                             onBack = onBack,
                             onToggleFollow = { id?.let(viewModel::toggleFollow) },
-                            onStartBlend = { selectedPerson?.let(viewModel::openBlendWith) },
+                            onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
                             onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
                         )
                     }
@@ -227,7 +227,7 @@ internal fun FriendsScreen(
             onPlayBlend = { songIds ->
                 android.widget.Toast.makeText(
                     context,
-                    "Đang phát ${songIds.size} bài hát Blend cùng ${target.name}",
+                    context.getString(R.string.social_blend_playing_toast, songIds.size, target.name),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
                 viewModel.closeBlend()
@@ -244,7 +244,7 @@ internal fun FriendsScreen(
             onInviteFriend = { friendId ->
                 android.widget.Toast.makeText(
                     context,
-                    "Đã gửi lời mời Live Jam (${room.inviteLink})",
+                    context.getString(R.string.social_live_jam_invited_toast, room.inviteLink),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             },
@@ -263,7 +263,7 @@ private fun FriendsOverview(
     onTogglePrivateListening: (Boolean) -> Unit = {},
     onSendReaction: (String, String) -> Unit = { _, _ -> },
     onListenTogether: (FriendProfile) -> Unit = {},
-    weeklyDna: ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna = ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna("Tuần này"),
+    weeklyDna: ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna = ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna(""),
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
     scrollState: LazyListState = rememberLazyListState(),
@@ -299,12 +299,17 @@ private fun FriendsOverview(
         }
     )
     FriendsSearch(
-        query, onQuery, "Tìm trong cộng đồng...",
+        query, onQuery, stringResource(R.string.social_search_community),
         Modifier.padding(horizontal = SidePadding).padding(top = 4.dp)
     )
     PrivateListeningBanner(
         isPrivate = isPrivateListening,
         onToggle = onTogglePrivateListening
+    )
+    val tabs = listOf(
+        Triple(RelationshipFilter.Friends, stringResource(R.string.social_tab_friends), connections.friends.size),
+        Triple(RelationshipFilter.Following, stringResource(R.string.social_tab_following), connections.following.size),
+        Triple(RelationshipFilter.Followers, stringResource(R.string.social_tab_followers), connections.followers.size)
     )
     LazyRow(
         modifier = Modifier
@@ -313,11 +318,6 @@ private fun FriendsOverview(
         contentPadding = PaddingValues(horizontal = SidePadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val tabs = listOf(
-            Triple(RelationshipFilter.Friends, "Friends", connections.friends.size),
-            Triple(RelationshipFilter.Following, "Followings", connections.following.size),
-            Triple(RelationshipFilter.Followers, "Followers", connections.followers.size)
-        )
         items(tabs, key = { it.first.name }) { (filter, label, count) ->
             val isSelected = selectedFilter == filter
             Box(
@@ -356,7 +356,7 @@ private fun FriendsOverview(
         if (keyword.isEmpty() && trendingSuggestions.isNotEmpty() && selectedFilter == RelationshipFilter.Friends) {
             item {
                 FriendSectionTitle(
-                    "Gợi ý xu hướng",
+                    stringResource(R.string.social_trending_suggestions),
                     Modifier.padding(start = SidePadding, top = 8.dp, bottom = 12.dp)
                 )
             }
@@ -374,11 +374,15 @@ private fun FriendsOverview(
                             FriendAvatar(person.avatarUrl, 112.dp)
                             Box(Modifier.padding(top = 9.dp, bottom = 2.dp)) { FriendName(person.name) }
                             val statText = if (person.followerCount >= 1000 || person.totalViews >= 1000) {
-                                "${formatCompact(person.followerCount.toLong())} follow • ${formatCompact(person.totalViews)} view"
+                                stringResource(
+                                    R.string.social_stats_follow_views,
+                                    formatCompact(person.followerCount.toLong()),
+                                    formatCompact(person.totalViews)
+                                )
                             } else if (person.mutualFriends > 0) {
                                 stringResource(R.string.friends_mutual_count, person.mutualFriends)
                             } else {
-                                "Mới tham gia"
+                                stringResource(R.string.social_recently_joined)
                             }
                             FriendsMessage(statText)
                         }
@@ -396,11 +400,13 @@ private fun FriendsOverview(
         }
 
         item {
-            val sectionTitle = when (selectedFilter) {
-                RelationshipFilter.Friends -> "Bạn bè hoạt động"
-                RelationshipFilter.Following -> "Đang theo dõi"
-                RelationshipFilter.Followers -> "Người theo dõi bạn"
-            }
+            val sectionTitle = stringResource(
+                when (selectedFilter) {
+                    RelationshipFilter.Friends -> R.string.social_section_active_friends
+                    RelationshipFilter.Following -> R.string.social_section_following
+                    RelationshipFilter.Followers -> R.string.social_section_followers
+                }
+            )
             FriendSectionTitle(
                 sectionTitle,
                 Modifier.padding(start = SidePadding, top = 20.dp, bottom = 10.dp)
@@ -409,7 +415,7 @@ private fun FriendsOverview(
         if (filteredList.isEmpty()) {
             item {
                 FriendsMessage(
-                    "Chưa có ai trong danh sách này.",
+                    stringResource(R.string.social_empty_section),
                     Modifier.padding(horizontal = SidePadding, vertical = 16.dp)
                 )
             }
@@ -426,7 +432,10 @@ private fun FriendsOverview(
                         onListenTogether = { onListenTogether(person) }
                     )
                 } else {
-                    val subtitle = "${formatCompact(person.followerCount.toLong())} người theo dõi"
+                    val subtitle = stringResource(
+                        R.string.social_followers_compact,
+                        formatCompact(person.followerCount.toLong())
+                    )
                     FriendRow(
                         person,
                         modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
@@ -453,12 +462,14 @@ private fun FollowActionButton(
     val isFriend = personId in connections.friends
     val isFollowing = personId in connections.following
     val isFollower = personId in connections.followers
-    val label = when {
-        isFriend -> "Bạn bè"
-        isFollowing -> "Đang theo dõi"
-        isFollower -> "Theo dõi lại"
-        else -> "Theo dõi"
-    }
+    val label = stringResource(
+        when {
+            isFriend -> R.string.social_status_friend
+            isFollowing -> R.string.social_status_following
+            isFollower -> R.string.social_status_follow_back
+            else -> R.string.social_status_follow
+        }
+    )
     OutlinedButton(
         onClick = { onToggleFollow(personId) },
         shape = RoundedCornerShape(50),
@@ -540,9 +551,9 @@ private fun FriendProfileContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(formatCompact(followers.toLong()), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("người theo dõi  •", color = Muted, fontSize = 13.sp)
+                        Text(stringResource(R.string.social_followers_dot), color = Muted, fontSize = 13.sp)
                         Text(formatCompact(person.totalViews), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("lượt nghe", color = Muted, fontSize = 13.sp)
+                        Text(stringResource(R.string.social_plays_label), color = Muted, fontSize = 13.sp)
                     }
                 }
             }
@@ -565,7 +576,7 @@ private fun FriendProfileContent(
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Foreground),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Text("Tạo Blend", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.social_create_blend), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(
                         onClick = onStartLiveJam,
@@ -574,7 +585,7 @@ private fun FriendProfileContent(
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Foreground),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Text("Live Jam", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.social_live_jam), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -626,11 +637,11 @@ private fun AddFriends(
     onQuery: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    FriendSubHeader("Khám phá cộng đồng", onBack)
+    FriendSubHeader(stringResource(R.string.social_discover_community), onBack)
     Row(Modifier.fillMaxWidth().padding(horizontal = SidePadding).selectableGroup()) {
         val tabs = listOf(
-            false to "Tìm kiếm",
-            true to "Theo dõi lại (${connections.followBackSuggestions.size})"
+            false to stringResource(R.string.social_tab_search),
+            true to stringResource(R.string.social_tab_follow_back_count, connections.followBackSuggestions.size)
         )
         tabs.forEach { (isFollowBackTab, label) ->
             val selected = showFollowBacks == isFollowBackTab
@@ -660,9 +671,16 @@ private fun AddFriends(
             )
         }
         items(filterPeople, key = { it.id }) { person -> // <-- Sửa people thành filterPeople
+            val baseStats = stringResource(
+                R.string.social_stats_follow_views,
+                formatCompact(person.followerCount.toLong()),
+                formatCompact(person.totalViews)
+            )
             val subInfo = buildString {
-                append("${formatCompact(person.followerCount.toLong())} follow • ${formatCompact(person.totalViews)} view")
-                if (person.mutualFriends > 0) append(" • ${person.mutualFriends} bạn chung")
+                append(baseStats)
+                if (person.mutualFriends > 0) {
+                    append(stringResource(R.string.social_mutual_friends_suffix, person.mutualFriends))
+                }
             }
             FriendRow(person, subtitle = subInfo) {
                 FollowActionButton(
@@ -850,13 +868,13 @@ private fun PrivateListeningBanner(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = if (isPrivate) "Chế độ nghe riêng tư: ĐANG BẬT" else "Chế độ nghe riêng tư",
+                text = stringResource(if (isPrivate) R.string.social_private_listening_on else R.string.social_private_listening_off),
                 color = if (isPrivate) Accent else Foreground,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Ẩn trạng thái đang nghe, không tính vào Music DNA & Blend",
+                text = stringResource(R.string.social_private_listening_desc),
                 color = Muted,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -871,7 +889,7 @@ private fun PrivateListeningBanner(
                 .padding(horizontal = 12.dp, vertical = 5.dp)
         ) {
             Text(
-                text = if (isPrivate) "Bật" else "Tắt",
+                text = stringResource(if (isPrivate) R.string.social_switch_on else R.string.social_switch_off),
                 color = if (isPrivate) Background else Muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -935,16 +953,20 @@ private fun ActiveFriendCard(
                                 .background(Accent.copy(alpha = 0.16f))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            Text("LIVE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.social_badge_live), color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
                 val statusText = when {
-                    person.isPrivateListening -> "🔒 Chế độ nghe riêng tư"
-                    person.isNowPlaying -> "🎵 ${person.currentSongTitle} • ${person.currentSongArtist.orEmpty()}"
-                    person.lastListenedMinutesAgo != null -> "Hoạt động ${person.lastListenedMinutesAgo} phút trước"
-                    else -> "Hiện chưa phát nhạc • ${formatCompact(person.followerCount.toLong())} theo dõi"
+                    person.isPrivateListening -> stringResource(R.string.social_card_private_status)
+                    person.isNowPlaying -> "${person.currentSongTitle} • ${person.currentSongArtist.orEmpty()}"
+                    person.lastListenedMinutesAgo != null ->
+                        stringResource(R.string.social_card_active_minutes_ago, person.lastListenedMinutesAgo)
+                    else -> stringResource(
+                        R.string.social_card_idle_followers,
+                        formatCompact(person.followerCount.toLong())
+                    )
                 }
                 Text(
                     text = statusText,
@@ -966,7 +988,7 @@ private fun ActiveFriendCard(
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Text("Nghe cùng", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.social_listen_together), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -979,7 +1001,7 @@ private fun ActiveFriendCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Reaction một chạm:", color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.social_one_tap_reaction), color = Muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("🔥", "❤️", "🎧", "👏").forEach { emoji ->
                         val selected = pickedEmoji == emoji

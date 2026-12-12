@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -36,7 +38,8 @@ class FollowedArtistReleaseMonitor @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val authRepository: AuthRepository,
     private val userPreferences: UserPreferences,
-    private val notificationManager: GrandSoniqNotificationManager
+    private val notificationManager: GrandSoniqNotificationManager,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
@@ -207,9 +210,9 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         val artistIds = song.resolvedArtistIds()
         if (songId.isBlank() || artistIds.isEmpty()) return null
 
-        val title = song.title.ifBlank { "Bài hát mới" }
+        val title = song.title.ifBlank { appLocaleManager.getString(R.string.notif_new_song_fallback_title) }
         val artistLabel = song.resolvedArtistNames().joinToString(", ")
-            .ifBlank { song.artistName.ifBlank { "Nghệ sĩ bạn theo dõi" } }
+            .ifBlank { song.artistName.ifBlank { appLocaleManager.getString(R.string.notif_followed_artist_fallback) } }
         val dedupId = "new_song_$songId"
 
         return ReleaseCandidate(
@@ -219,8 +222,8 @@ class FollowedArtistReleaseMonitor @Inject constructor(
             payloadData = mapOf(
                 PushNotificationParser.EXTRA_NOTIF_ID to dedupId,
                 PushNotificationParser.EXTRA_NOTIF_TYPE to PushNotificationCategory.NEW_SONG.wireKey,
-                PushNotificationParser.EXTRA_TITLE to "$artistLabel vừa phát hành bài hát mới",
-                PushNotificationParser.EXTRA_BODY to "Nghe ngay \"$title\" trên GrandSoniq.",
+                PushNotificationParser.EXTRA_TITLE to appLocaleManager.getString(R.string.notif_new_song_title, artistLabel),
+                PushNotificationParser.EXTRA_BODY to appLocaleManager.getString(R.string.notif_new_song_body, title),
                 PushNotificationParser.EXTRA_SONG_ID to songId,
                 PushNotificationParser.EXTRA_ARTIST_ID to artistIds.first()
             )
@@ -233,8 +236,8 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         val artistId = album.artistId.trim()
         if (albumId.isBlank() || artistId.isBlank()) return null
 
-        val title = album.title.ifBlank { "Album mới" }
-        val artistLabel = album.artistName.ifBlank { "Nghệ sĩ bạn theo dõi" }
+        val title = album.title.ifBlank { appLocaleManager.getString(R.string.notif_new_album_fallback_title) }
+        val artistLabel = album.artistName.ifBlank { appLocaleManager.getString(R.string.notif_followed_artist_fallback) }
         val dedupId = "new_album_$albumId"
 
         return ReleaseCandidate(
@@ -244,8 +247,8 @@ class FollowedArtistReleaseMonitor @Inject constructor(
             payloadData = mapOf(
                 PushNotificationParser.EXTRA_NOTIF_ID to dedupId,
                 PushNotificationParser.EXTRA_NOTIF_TYPE to PushNotificationCategory.NEW_ALBUM.wireKey,
-                PushNotificationParser.EXTRA_TITLE to "$artistLabel vừa phát hành album mới",
-                PushNotificationParser.EXTRA_BODY to "Khám phá album \"$title\" ngay hôm nay.",
+                PushNotificationParser.EXTRA_TITLE to appLocaleManager.getString(R.string.notif_new_album_title, artistLabel),
+                PushNotificationParser.EXTRA_BODY to appLocaleManager.getString(R.string.notif_new_album_body, title),
                 PushNotificationParser.EXTRA_ALBUM_ID to albumId,
                 PushNotificationParser.EXTRA_ARTIST_ID to artistId
             )

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import ntu.ntth.grandsoniq.R
 
 internal class VoiceSpeechManager(private val context: Context) {
 
@@ -21,7 +22,7 @@ internal class VoiceSpeechManager(private val context: Context) {
         stopListening()
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onError("Thiết bị chưa hỗ trợ nhận diện giọng nói")
+            onError(context.getString(R.string.voice_unsupported))
             return
         }
 
@@ -43,13 +44,13 @@ internal class VoiceSpeechManager(private val context: Context) {
 
             override fun onError(error: Int) {
                 val message = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "Không nghe rõ, bấm micro để thử lại"
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Bạn chưa nói gì, bấm micro để thử lại"
+                    SpeechRecognizer.ERROR_NO_MATCH -> context.getString(R.string.voice_no_match)
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> context.getString(R.string.voice_timeout)
                     SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Lỗi kết nối mạng, vui lòng kiểm tra lại"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Chưa cấp quyền Micro"
-                    SpeechRecognizer.ERROR_AUDIO -> "Lỗi thu âm từ micro"
-                    else -> "Không nhận diện được, vui lòng thử lại"
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> context.getString(R.string.voice_network_err)
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> context.getString(R.string.voice_permission_missing)
+                    SpeechRecognizer.ERROR_AUDIO -> context.getString(R.string.voice_audio_err)
+                    else -> context.getString(R.string.voice_retry)
                 }
                 onError(message)
             }
@@ -60,7 +61,7 @@ internal class VoiceSpeechManager(private val context: Context) {
                 if (text.isNotEmpty()) {
                     onFinalResult(text)
                 } else {
-                    onError("Không nghe rõ nội dung bạn nói")
+                    onError(context.getString(R.string.voice_unclear))
                 }
             }
 
@@ -75,9 +76,11 @@ internal class VoiceSpeechManager(private val context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
+        val langTag = context.resources.configuration.locales[0]?.toLanguageTag().orEmpty()
+        val speechLang = if (langTag.startsWith("en", ignoreCase = true)) "en-US" else "vi-VN"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }

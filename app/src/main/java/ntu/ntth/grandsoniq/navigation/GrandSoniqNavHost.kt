@@ -51,6 +51,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
@@ -109,7 +110,6 @@ import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
-import ntu.ntth.grandsoniq.R
 
 private val AvailableTabs = MainTab.entries.toSet()
 
@@ -247,7 +247,7 @@ internal fun GrandSoniqNavHost(
             WidgetDeepLinks.DEST_FRIENDS -> if (accountUid != null) {
                 AppDestination.Friends.route
             } else {
-                askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
+                askGuestToSignIn(context.getString(R.string.nav_guest_friends_prompt))
                 null
             }
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
@@ -342,7 +342,7 @@ internal fun GrandSoniqNavHost(
             val result = snackbarHostState.showFeedback(
                 message = if (banner.body.isNotBlank()) "${banner.title}: ${banner.body}" else banner.title,
                 type = feedbackType,
-                actionLabel = "Xem"
+                actionLabel = context.getString(R.string.common_view)
             )
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 navigateFromPush(banner)
@@ -392,7 +392,7 @@ internal fun GrandSoniqNavHost(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, event.shareText)
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ bài hát"))
+                        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser)))
                     }
                 }
             }
@@ -521,7 +521,7 @@ internal fun GrandSoniqNavHost(
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
                                 startSong = song,
-                                sourceTitle = "Trang chủ"
+                                sourceTitle = context.getString(R.string.nav_home)
                             )
                         },
                         onMoreClick = { song ->
@@ -546,7 +546,7 @@ internal fun GrandSoniqNavHost(
                         onAddToQueue = { song ->
                             val result = playbackController.enqueueSong(song)
                             coroutineScope.launch {
-                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
@@ -582,7 +582,7 @@ internal fun GrandSoniqNavHost(
                         onAddToQueue = { song ->
                             val result = playbackController.enqueueSong(song)
                             coroutineScope.launch {
-                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
@@ -780,9 +780,9 @@ internal fun GrandSoniqNavHost(
                         onBack = { navController.popBackStack() },
                         onAuthSuccess = { displayName, email ->
                             pendingAuthMessage = if (email.isBlank()) {
-                                "Đang sử dụng chế độ $displayName"
+                                context.getString(R.string.nav_auth_guest_mode, displayName)
                             } else {
-                                "Đã đăng nhập: $displayName ($email)"
+                                context.getString(R.string.nav_auth_signed_in, displayName, email)
                             }
                             if (navController.currentDestination?.route == AppDestination.Auth.route) {
                                 navController.popBackStack()
@@ -812,7 +812,7 @@ internal fun GrandSoniqNavHost(
                             playerViewModel.playQueue(
                                 songs = queue,
                                 startSong = song,
-                                sourceTitle = "Music DNA Tuần"
+                                sourceTitle = context.getString(R.string.nav_source_music_dna)
                             )
                         },
                         onExploreMusic = {
@@ -829,7 +829,7 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenPersonalData = {
                             if (accountUid == null) {
-                                askGuestToSignIn("Đăng nhập để quản lý dữ liệu cá nhân.")
+                                askGuestToSignIn(context.getString(R.string.nav_guest_personal_data_prompt))
                             } else {
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
@@ -916,7 +916,7 @@ internal fun GrandSoniqNavHost(
                 homeStyle = isHome,
                 onTabSelected = { tab ->
                     if (tab == MainTab.Friends && accountUid == null) {
-                        askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
+                        askGuestToSignIn(context.getString(R.string.nav_guest_friends_prompt))
                         return@GrandSoniqBottomBar
                     }
                     val targetRoute = tab.route()

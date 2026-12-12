@@ -47,6 +47,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -56,6 +57,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
@@ -155,13 +157,13 @@ private fun BirthdayPickerContent(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Chọn ngày sinh",
+                stringResource(R.string.birthday_title),
                 modifier = Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Filled.Close, contentDescription = "Đóng bộ chọn ngày sinh")
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.birthday_close_desc))
             }
         }
         Text(selected.label(), color = GrandSoniqTextMuted, style = MaterialTheme.typography.titleMedium)
@@ -169,7 +171,11 @@ private fun BirthdayPickerContent(
             Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            listOf("Ngày", "Tháng", "Năm").forEach { label ->
+            listOf(
+                stringResource(R.string.birthday_day),
+                stringResource(R.string.birthday_month),
+                stringResource(R.string.birthday_year)
+            ).forEach { label ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(label, color = GrandSoniqTextMuted, style = MaterialTheme.typography.labelLarge)
                 }
@@ -181,13 +187,13 @@ private fun BirthdayPickerContent(
                     .background(GrandSoniqAccent.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
             )
             Row(Modifier.fillMaxWidth()) {
-                DateWheel(days, "Ngày", dayState, Modifier.weight(1f)) {
+                DateWheel(days, stringResource(R.string.birthday_day), dayState, Modifier.weight(1f)) {
                     update(selected.copy(day = it))
                 }
-                DateWheel(months, "Tháng", monthState, Modifier.weight(1f)) {
+                DateWheel(months, stringResource(R.string.birthday_month), monthState, Modifier.weight(1f)) {
                     update(selected.copy(month = it))
                 }
-                DateWheel(years, "Năm", yearState, Modifier.weight(1f)) {
+                DateWheel(years, stringResource(R.string.birthday_year), yearState, Modifier.weight(1f)) {
                     update(selected.copy(year = it))
                 }
             }
@@ -208,7 +214,7 @@ private fun BirthdayPickerContent(
                 contentColor = GrandSoniqOnAccent
             )
         ) {
-            Text("Xác nhận", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.onboarding_confirm), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 }

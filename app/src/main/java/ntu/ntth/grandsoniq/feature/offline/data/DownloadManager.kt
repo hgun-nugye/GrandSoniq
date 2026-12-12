@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
@@ -19,6 +20,7 @@ import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
 import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import java.io.File
@@ -38,7 +40,8 @@ class DownloadManager @Inject constructor(
     private val storageManager: StorageManager,
     private val userPreferences: UserPreferences,
     private val networkMonitor: NetworkMonitor,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingIds: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
@@ -49,20 +52,26 @@ class DownloadManager @Inject constructor(
             return@withContext Result.failure(PermissionDeniedException(permission))
         }
         if (song.id.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Thiếu mã bài hát"))
+            return@withContext Result.failure(
+                IllegalArgumentException(appLocaleManager.getString(R.string.download_err_missing_song_id))
+            )
         }
         if (song.id in _downloadingIds.value) {
-            return@withContext Result.failure(IllegalStateException("Bài hát đang được tải xuống"))
+            return@withContext Result.failure(
+                IllegalStateException(appLocaleManager.getString(R.string.download_err_already_downloading))
+            )
         }
 
         val net = networkMonitor.currentStatus()
         if (!net.isOnline) {
-            return@withContext Result.failure(IllegalStateException("Không có kết nối mạng"))
+            return@withContext Result.failure(
+                IllegalStateException(appLocaleManager.getString(R.string.download_err_no_network))
+            )
         }
         val wifiOnly = userPreferences.wifiOnlyDownload.first()
         if (wifiOnly && !net.isWifi) {
             return@withContext Result.failure(
-                IllegalStateException("Đang bật chế độ chỉ tải qua Wi-Fi")
+                IllegalStateException(appLocaleManager.getString(R.string.download_err_wifi_only))
             )
         }
 
@@ -72,7 +81,9 @@ class DownloadManager @Inject constructor(
         val quality = song.resolveEffectiveQuality(requestedQuality)
         val audioUrl = song.resolveAudioUrl(quality)
         if (audioUrl.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Bài hát chưa có link audio"))
+            return@withContext Result.failure(
+                IllegalStateException(appLocaleManager.getString(R.string.download_err_no_audio_url))
+            )
         }
 
         _downloadingIds.update { it + song.id }
@@ -111,10 +122,10 @@ class DownloadManager @Inject constructor(
     private suspend fun downloadToFileAtomic(urlString: String, targetFile: File) {
         val cleanUrl = urlString.trim()
         val parsedUri = runCatching { URI.create(cleanUrl) }.getOrNull()
-            ?: error("Đường dẫn tải xuống không hợp lệ")
+            ?: error(appLocaleManager.getString(R.string.download_err_invalid_url))
         val scheme = parsedUri.scheme?.lowercase().orEmpty()
         if ((scheme != "https" && scheme != "http") || parsedUri.host.isNullOrBlank()) {
-            error("Đường dẫn tải xuống không hỗ trợ")
+            error(appLocaleManager.getString(R.string.download_err_unsupported_url))
         }
 
         targetFile.parentFile?.mkdirs()
@@ -137,23 +148,23 @@ class DownloadManager @Inject constructor(
                     val location = conn.getHeaderField("Location").orEmpty()
                     conn.disconnect()
                     if (location.isBlank() || redirects >= MAX_REDIRECTS) {
-                        error("Lỗi chuyển hướng khi tải file")
+                        error(appLocaleManager.getString(R.string.download_err_redirect))
                     }
                     redirects++
                     currentUrl = URL(currentUrl, location)
                     continue
                 }
                 if (code !in 200..299) {
-                    error("HTTP $code khi tải file")
+                    error(appLocaleManager.getString(R.string.download_err_http_code, code))
                 }
 
                 val expectedLength = conn.contentLengthLong
                 if (expectedLength > MAX_FILE_BYTES) {
-                    error("Tệp vượt quá dung lượng tối đa cho phép")
+                    error(appLocaleManager.getString(R.string.download_err_file_too_large))
                 }
                 val availableBytes = storageManager.availableDeviceBytes()
                 if (expectedLength > 0L && availableBytes > 0L && expectedLength + MIN_FREE_BUFFER_BYTES > availableBytes) {
-                    error("Thiết bị không đủ dung lượng trống để tải bài hát")
+                    error(appLocaleManager.getString(R.string.download_err_insufficient_storage))
                 }
 
                 var totalBytes = 0L
@@ -166,14 +177,14 @@ class DownloadManager @Inject constructor(
                             if (read < 0) break
                             totalBytes += read
                             if (totalBytes > MAX_FILE_BYTES) {
-                                throw IOException("Tệp tải xuống vượt quá giới hạn dung lượng")
+                                throw IOException(appLocaleManager.getString(R.string.download_err_size_limit))
                             }
                             output.write(buffer, 0, read)
                         }
                     }
                 }
                 if (totalBytes <= 0L || (expectedLength > 0L && totalBytes != expectedLength)) {
-                    throw IOException("Tệp tải xuống chưa hoàn tất")
+                    throw IOException(appLocaleManager.getString(R.string.download_err_incomplete))
                 }
                 if (targetFile.exists()) targetFile.delete()
                 if (!tempFile.renameTo(targetFile)) {

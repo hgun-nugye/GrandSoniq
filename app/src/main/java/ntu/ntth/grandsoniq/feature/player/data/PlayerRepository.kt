@@ -16,10 +16,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
@@ -64,7 +66,8 @@ class PlayerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val accessControlManager: AccessControlManager,
-    private val catalogCacheStore: CatalogCacheStore
+    private val catalogCacheStore: CatalogCacheStore,
+    private val appLocaleManager: AppLocaleManager
 ) : PlayerRepository {
 
     private val artistCache = ConcurrentHashMap<String, Artist>()
@@ -79,7 +82,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 .document(songId)
                 .get()
                 .await()
-            doc.toSongSafe() ?: error("Không tìm thấy bài hát trên Firestore")
+            doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
         }
     }
 
@@ -104,7 +107,7 @@ class PlayerRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-                val uid = activeUid ?: error("Chưa đăng nhập")
+                val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val snapshot = userRef.get().await()
                 val currentFavorites = snapshot.toUserSafe()?.favoriteSongIds ?: emptyList()
@@ -185,9 +188,9 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun toggleFollowArtist(artistId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(artistId.isNotBlank()) { "Không tìm thấy thông tin nghệ sĩ" }
+                require(artistId.isNotBlank()) { appLocaleManager.getString(R.string.player_err_artist_missing) }
                 accessControlManager.requireFresh(AppPermission.SOCIAL_INTERACT)
-                val uid = activeUid ?: error("Chưa đăng nhập")
+                val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val artistRef = firestore.collection(COLLECTION_ARTISTS).document(artistId)
                 val currentFollowing = userRef.get().await().toUserSafe()?.followingArtistIds ?: emptyList()
@@ -283,13 +286,14 @@ class PlayerRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-                val uid = activeUid ?: error("Chưa đăng nhập")
+                val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
                 val playlistRef = firestore.collection(COLLECTION_PLAYLISTS).document(playlistId)
                 val now = Timestamp.now()
 
                 val added = firestore.runTransaction { tx ->
-                    val playlist = tx.get(playlistRef).toPlaylistSafe() ?: error("Không tìm thấy playlist")
+                    val playlist = tx.get(playlistRef).toPlaylistSafe()
+                        ?: error(appLocaleManager.getString(R.string.playlist_err_not_found))
                     if (!canPlatformModerate) {
                         PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.EDIT_SONGS)
                     }
@@ -329,20 +333,20 @@ class PlayerRepositoryImpl @Inject constructor(
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         runCatching {
             val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-            val uid = activeUid ?: error("Bạn cần đăng nhập để lưu hàng đợi thành playlist")
+            val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_login_save_queue))
             val cleanName = name.trim()
-            require(cleanName.isNotBlank()) { "Vui lòng nhập tên playlist" }
+            require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.player_err_empty_playlist_name) }
 
             val remoteSongIds = songIds
                 .filter { it.isNotBlank() && !it.startsWith("local_") }
                 .distinct()
             if (remoteSongIds.isEmpty()) {
-                error("Hàng đợi hiện chỉ có bài hát trên máy, chưa thể lưu thành playlist trực tuyến")
+                error(appLocaleManager.getString(R.string.player_err_queue_local_only))
             }
 
             val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
                 ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
-                ?: "Bạn"
+                ?: appLocaleManager.getString(R.string.library_you_name)
             val docRef = firestore.collection(COLLECTION_PLAYLISTS).document()
             val now = Timestamp.now()
 

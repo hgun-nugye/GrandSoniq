@@ -52,6 +52,22 @@ data class DnaRankedGenre(
     val percentage: Int
 )
 
+enum class DnaPeakHourBucket {
+    NONE,
+    MORNING,
+    AFTERNOON,
+    EVENING,
+    NIGHT
+}
+
+sealed interface DnaListenerPersona {
+    data object Insufficient : DnaListenerPersona
+    data object NightOwl : DnaListenerPersona
+    data object Explorer : DnaListenerPersona
+    data class GenreFan(val genre: String) : DnaListenerPersona
+    data object Emotional : DnaListenerPersona
+}
+
 data class WeeklyMusicDna(
     val userDisplayName: String = "",
     val weekRangeLabel: String = "",
@@ -62,7 +78,9 @@ data class WeeklyMusicDna(
     val favoriteSongsCount: Int = 0,
     val selectedFavoriteArtistsCount: Int = 0,
     val peakHourBucket: String = "",
+    val peakHourBucketType: DnaPeakHourBucket = DnaPeakHourBucket.NONE,
     val listenerPersona: String = "",
+    val listenerPersonaType: DnaListenerPersona = DnaListenerPersona.Emotional,
     val topArtists: List<DnaRankedArtist> = emptyList(),
     val topSongs: List<DnaRankedSong> = emptyList(),
     val topGenres: List<DnaRankedGenre> = emptyList()
@@ -428,13 +446,13 @@ class MusicDnaRepository @Inject constructor(
                     )
                 }
 
-            val peakHourBucket = resolvePeakHourBucket(events)
+            val peakHourBucketType = resolvePeakHourBucketType(events)
             val topGenreName = topGenres.firstOrNull()?.genre.orEmpty()
-            val listenerPersona = resolvePersona(
+            val listenerPersonaType = resolvePersonaType(
                 totalPlays = totalPlays,
                 uniqueArtists = artistAggMap.size,
                 topGenre = topGenreName,
-                peakHourBucket = peakHourBucket
+                peakHourBucket = peakHourBucketType
             )
 
             return WeeklyMusicDna(
@@ -446,8 +464,10 @@ class MusicDnaRepository @Inject constructor(
                 uniqueArtistsCount = artistAggMap.size,
                 favoriteSongsCount = favoriteSet.size,
                 selectedFavoriteArtistsCount = user?.preferredArtistIds?.size ?: 0,
-                peakHourBucket = peakHourBucket,
-                listenerPersona = listenerPersona,
+                peakHourBucket = "",
+                peakHourBucketType = peakHourBucketType,
+                listenerPersona = "",
+                listenerPersonaType = listenerPersonaType,
                 topArtists = topArtists,
                 topSongs = topSongs,
                 topGenres = topGenres
@@ -459,35 +479,34 @@ class MusicDnaRepository @Inject constructor(
             return "${fmt.format(Date(startMs))} – ${fmt.format(Date(endMs))}"
         }
 
-        private fun resolvePeakHourBucket(events: List<ListeningEventEntity>): String {
-            if (events.isEmpty()) return ""
-            val buckets = mutableMapOf<String, Int>()
+        private fun resolvePeakHourBucketType(events: List<ListeningEventEntity>): DnaPeakHourBucket {
+            if (events.isEmpty()) return DnaPeakHourBucket.NONE
+            val buckets = mutableMapOf<DnaPeakHourBucket, Int>()
             val cal = Calendar.getInstance()
             events.forEach { ev ->
                 cal.timeInMillis = ev.playedAt
-                val hour = cal.get(Calendar.HOUR_OF_DAY)
-                val label = when (hour) {
-                    in 5..11 -> "Buổi sáng (5h–11h)"
-                    in 12..17 -> "Buổi chiều (12h–17h)"
-                    in 18..22 -> "Buổi tối (18h–22h)"
-                    else -> "Đêm khuya (23h–4h)"
+                val bucket = when (cal.get(Calendar.HOUR_OF_DAY)) {
+                    in 5..11 -> DnaPeakHourBucket.MORNING
+                    in 12..17 -> DnaPeakHourBucket.AFTERNOON
+                    in 18..22 -> DnaPeakHourBucket.EVENING
+                    else -> DnaPeakHourBucket.NIGHT
                 }
-                buckets[label] = (buckets[label] ?: 0) + 1
+                buckets[bucket] = (buckets[bucket] ?: 0) + 1
             }
-            return buckets.maxByOrNull { it.value }?.key.orEmpty()
+            return buckets.maxByOrNull { it.value }?.key ?: DnaPeakHourBucket.NONE
         }
 
-        private fun resolvePersona(
+        private fun resolvePersonaType(
             totalPlays: Int,
             uniqueArtists: Int,
             topGenre: String,
-            peakHourBucket: String
-        ): String = when {
-            totalPlays == 0 -> "Chưa đủ dữ liệu tuần"
-            peakHourBucket.startsWith("Đêm khuya") -> "Cú đêm sống cùng giai điệu"
-            uniqueArtists >= 5 -> "Nhà thám hiểm đa sắc màu"
-            topGenre.isNotBlank() -> "Tín đồ $topGenre"
-            else -> "Người nghe giàu cảm xúc"
+            peakHourBucket: DnaPeakHourBucket
+        ): DnaListenerPersona = when {
+            totalPlays == 0 -> DnaListenerPersona.Insufficient
+            peakHourBucket == DnaPeakHourBucket.NIGHT -> DnaListenerPersona.NightOwl
+            uniqueArtists >= 5 -> DnaListenerPersona.Explorer
+            topGenre.isNotBlank() -> DnaListenerPersona.GenreFan(topGenre)
+            else -> DnaListenerPersona.Emotional
         }
     }
 }

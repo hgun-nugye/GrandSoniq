@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +117,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -212,7 +214,7 @@ fun PlaylistDetailScreen(
             onAddSongToQueue = { song ->
                 val result = viewModel.enqueueSong(song)
                 coroutineScope.launch {
-                    showQueueAddedSnackbar(snackbarHostState, song, result) {
+                    showQueueAddedSnackbar(context, snackbarHostState, song, result) {
                         viewModel.undoEnqueueSong(song.id)
                     }
                 }
@@ -280,7 +282,7 @@ fun PlaylistDetailScreen(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Playlist Link", url))
                 viewModel.setShareSheetVisible(false)
-                viewModel.notifyMessage("Đã sao chép liên kết")
+                viewModel.notifyMessage(context.getString(R.string.playlist_link_copied))
             },
             onShareSms = { shareText ->
                 viewModel.setShareSheetVisible(false)
@@ -294,7 +296,9 @@ fun PlaylistDetailScreen(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
-                    context.startActivity(Intent.createChooser(fallback, "Gửi liên kết qua tin nhắn"))
+                    context.startActivity(
+                        Intent.createChooser(fallback, context.getString(R.string.playlist_share_via_message))
+                    )
                 }
             },
             onShareSystem = { shareText ->
@@ -304,7 +308,9 @@ fun PlaylistDetailScreen(
                     putExtra(Intent.EXTRA_SUBJECT, state.playlist.name)
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết playlist"))
+                context.startActivity(
+                    Intent.createChooser(sendIntent, context.getString(R.string.playlist_share_chooser))
+                )
             }
         )
     }
@@ -351,9 +357,9 @@ fun PlaylistDetailScreen(
 
     if (state.showDeleteConfirmDialog) {
         GrandSoniqConfirmDialog(
-            title = "Xóa playlist?",
-            message = "Xóa \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.",
-            confirmText = "Xóa",
+            title = stringResource(R.string.playlist_delete_title),
+            message = stringResource(R.string.playlist_delete_message, state.playlist.name),
+            confirmText = stringResource(R.string.common_delete),
             isDestructive = true,
             showIcon = false,
             onConfirm = viewModel::deletePlaylist,
@@ -368,14 +374,14 @@ fun PlaylistDetailScreen(
             contentColor = GrandSoniqTextPrimary
         ) {
             Text(
-                text = "Thêm bài hát vào playlist",
+                text = stringResource(R.string.playlist_add_songs_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
             if (state.availableSongsToAdd.isEmpty()) {
                 Text(
-                    text = "Tất cả bài hát trên Firestore đã nằm trong playlist này.",
+                    text = stringResource(R.string.playlist_all_songs_added),
                     color = GrandSoniqTextMuted,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(20.dp)
@@ -409,7 +415,7 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(
                                         Icons.Filled.Add,
-                                        contentDescription = "Thêm",
+                                        contentDescription = stringResource(R.string.playlist_add_btn_desc),
                                         tint = if (isAdding) GrandSoniqTextMuted else GrandSoniqAccent
                                     )
                                 }
@@ -445,7 +451,7 @@ fun PlaylistDetailScreen(
                 )
                 SheetActionRow(
                     icon = Icons.Filled.PlayArrow,
-                    label = "Phát bài hát này",
+                    label = stringResource(R.string.song_action_play),
                     onClick = {
                         viewModel.playSong(song)
                         selectedSongForSheet = null
@@ -453,7 +459,11 @@ fun PlaylistDetailScreen(
                 )
                 SheetActionRow(
                     icon = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    label = if (isFav) "Bỏ khỏi bài hát đã thích" else "Thêm vào bài hát đã thích",
+                    label = if (isFav) {
+                        stringResource(R.string.song_action_unfavorite)
+                    } else {
+                        stringResource(R.string.song_action_favorite)
+                    },
                     tint = if (isFav) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleFavoriteSong(song)
@@ -462,7 +472,11 @@ fun PlaylistDetailScreen(
                 )
                 SheetActionRow(
                     icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
-                    label = if (isDown) "Xóa bản tải xuống" else "Tải xuống nghe ngoại tuyến",
+                    label = if (isDown) {
+                        stringResource(R.string.song_action_delete_download)
+                    } else {
+                        stringResource(R.string.song_action_download_offline)
+                    },
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleDownloadSong(song, onPremiumRequired)
@@ -472,7 +486,7 @@ fun PlaylistDetailScreen(
                 song.resolvedArtists().forEach { (artistId, artistName) ->
                     SheetActionRow(
                         icon = Icons.Rounded.Person,
-                        label = "Xem hồ sơ nghệ sĩ ($artistName)",
+                        label = stringResource(R.string.album_view_artist_named, artistName),
                         onClick = {
                             selectedSongForSheet = null
                             onArtistClick(artistId)
@@ -482,7 +496,7 @@ fun PlaylistDetailScreen(
                 if (song.albumId.isNotBlank()) {
                     SheetActionRow(
                         icon = Icons.Rounded.Album,
-                        label = "Xem album",
+                        label = stringResource(R.string.artist_view_album),
                         onClick = {
                             selectedSongForSheet = null
                             onAlbumClick(song.albumId)
@@ -492,7 +506,7 @@ fun PlaylistDetailScreen(
                 if (state.canEdit) {
                     SheetActionRow(
                         icon = Icons.Outlined.Delete,
-                        label = "Xóa khỏi playlist",
+                        label = stringResource(R.string.playlist_remove_from_playlist),
                         tint = Color(0xFFFF7A7A),
                         onClick = {
                             viewModel.removeSongFromPlaylist(song)
@@ -633,7 +647,7 @@ internal fun PlaylistDetailContent(
                             } else {
                                 Icon(
                                     imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "Chỉnh sửa playlist",
+                                    contentDescription = stringResource(R.string.playlist_edit_desc),
                                     tint = GrandSoniqTextMuted,
                                     modifier = Modifier.size(34.dp)
                                 )
@@ -659,7 +673,7 @@ internal fun PlaylistDetailContent(
                                 )
                                 if (state.canEditMetadata) {
                                     Text(
-                                        text = "Thay đổi",
+                                        text = stringResource(R.string.playlist_change_btn),
                                         color = GrandSoniqTextPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -697,7 +711,7 @@ internal fun PlaylistDetailContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Add,
-                                            contentDescription = "Mời bạn cộng tác",
+                                            contentDescription = stringResource(R.string.playlist_invite_collab_desc),
                                             tint = GrandSoniqTextPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -728,7 +742,7 @@ internal fun PlaylistDetailContent(
                                     )
                                     if (state.members.size > 1) {
                                         Text(
-                                            text = "· ${state.members.size} thành viên",
+                                            text = stringResource(R.string.playlist_members_inline, state.members.size),
                                             color = GrandSoniqAccent,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
@@ -750,7 +764,10 @@ internal fun PlaylistDetailContent(
                             IconButton(onClick = onTogglePublic) {
                                 Icon(
                                     imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    contentDescription = stringResource(
+                                        if (playlist.isPublic) R.string.playlist_visibility_public
+                                        else R.string.playlist_visibility_private
+                                    ),
                                     tint = GrandSoniqTextMuted,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -760,11 +777,10 @@ internal fun PlaylistDetailContent(
                             IconButton(onClick = onShare) {
                                 Icon(
                                     imageVector = Icons.Outlined.Share,
-                                    contentDescription = if (state.canShare) {
-                                        "Chia sẻ liên kết"
-                                    } else {
-                                        "Không thể chia sẻ playlist riêng tư"
-                                    },
+                                    contentDescription = stringResource(
+                                        if (state.canShare) R.string.playlist_share_link_label
+                                        else R.string.playlist_private_unshareable
+                                    ),
                                     tint = if (state.canShare) {
                                         GrandSoniqTextMuted
                                     } else {
@@ -775,7 +791,10 @@ internal fun PlaylistDetailContent(
                             }
                         }
                         Text(
-                            text = if (playlist.isPublic) "Công khai · Có thể chia sẻ" else "Riêng tư · Không thể chia sẻ",
+                            text = stringResource(
+                                if (playlist.isPublic) R.string.playlist_public_shareable_hint
+                                else R.string.playlist_private_unshareable_hint
+                            ),
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
                         )
@@ -803,7 +822,7 @@ internal fun PlaylistDetailContent(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Thêm vào danh sách phát này",
+                                text = stringResource(R.string.playlist_add_to_this),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -815,7 +834,7 @@ internal fun PlaylistDetailContent(
             if (state.availableSongsToAdd.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Bài hát Gợi ý",
+                        text = stringResource(R.string.playlist_suggested_songs),
                         color = GrandSoniqTextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -864,7 +883,7 @@ internal fun PlaylistDetailContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.AddCircleOutline,
-                                contentDescription = "Thêm bài hát",
+                                contentDescription = stringResource(R.string.playlist_add_song_desc),
                                 tint = if (isAdding) GrandSoniqTextMuted.copy(alpha = 0.45f) else GrandSoniqTextMuted,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -918,12 +937,18 @@ internal fun PlaylistDetailContent(
 
                     Spacer(Modifier.height(6.dp))
 
+                    val createdByText = stringResource(
+                        R.string.playlist_created_by,
+                        playlist.ownerName.ifBlank { "GrandSoniq" }
+                    )
+                    val songsCountText = stringResource(R.string.home_album_tracks_count, state.songs.size)
+                    val minutesText = if (totalMinutes > 0L) {
+                        " · ${stringResource(R.string.album_minutes_count, totalMinutes)}"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = buildString {
-                            append("Tạo bởi ${playlist.ownerName.ifBlank { "GrandSoniq" }}")
-                            append(" · ${state.songs.size} bài hát")
-                            if (totalMinutes > 0L) append(" · $totalMinutes phút")
-                        },
+                        text = "$createdByText · $songsCountText$minutesText",
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
@@ -968,14 +993,18 @@ internal fun PlaylistDetailContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                val visLabel = stringResource(
+                                    if (playlist.isPublic) R.string.playlist_visibility_public
+                                    else R.string.playlist_visibility_private
+                                )
                                 Icon(
                                     imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    contentDescription = visLabel,
                                     tint = if (playlist.isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    text = visLabel,
                                     color = GrandSoniqTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -994,12 +1023,12 @@ internal fun PlaylistDetailContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.PersonAdd,
-                                    contentDescription = "Mời bạn",
+                                    contentDescription = stringResource(R.string.playlist_invite_friends),
                                     tint = GrandSoniqTextPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Mời bạn",
+                                    text = stringResource(R.string.playlist_invite_friends),
                                     color = GrandSoniqTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -1018,12 +1047,12 @@ internal fun PlaylistDetailContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Group,
-                                    contentDescription = "Thành viên",
+                                    contentDescription = stringResource(R.string.playlist_members_chip, state.members.size),
                                     tint = GrandSoniqAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Thành viên (${state.members.size})",
+                                    text = stringResource(R.string.playlist_members_chip, state.members.size),
                                     color = GrandSoniqTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -1045,12 +1074,15 @@ internal fun PlaylistDetailContent(
                             ) {
                                 Icon(
                                     imageVector = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
-                                    contentDescription = "Sắp xếp bài hát",
+                                    contentDescription = stringResource(R.string.playlist_reorder_desc),
                                     tint = if (state.isReorderingSongs) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = if (state.isReorderingSongs) "Xong" else "Sắp xếp",
+                                    text = stringResource(
+                                        if (state.isReorderingSongs) R.string.playlist_done
+                                        else R.string.playlist_reorder_label
+                                    ),
                                     color = if (state.isReorderingSongs) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
@@ -1079,7 +1111,7 @@ internal fun PlaylistDetailContent(
                                     } else {
                                         Icons.Outlined.BookmarkAdd
                                     },
-                                    contentDescription = "Lưu playlist",
+                                    contentDescription = stringResource(R.string.playlist_save_desc),
                                     tint = if (state.isSaved) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -1091,7 +1123,7 @@ internal fun PlaylistDetailContent(
                                     } else {
                                         Icons.Outlined.DownloadForOffline
                                     },
-                                    contentDescription = "Tải playlist",
+                                    contentDescription = stringResource(R.string.playlist_download_desc),
                                     tint = if (allDownloaded) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -1100,11 +1132,10 @@ internal fun PlaylistDetailContent(
                                 IconButton(onClick = onShare) {
                                     Icon(
                                         imageVector = Icons.Outlined.Share,
-                                        contentDescription = if (state.canShare) {
-                                            "Chia sẻ"
-                                        } else {
-                                            "Không thể chia sẻ playlist riêng tư"
-                                        },
+                                        contentDescription = stringResource(
+                                            if (state.canShare) R.string.common_share
+                                            else R.string.playlist_private_unshareable
+                                        ),
                                         tint = if (state.canShare) {
                                             GrandSoniqTextPrimary
                                         } else {
@@ -1122,7 +1153,7 @@ internal fun PlaylistDetailContent(
                         ) {
                             RoundActionIconButton(
                                 icon = Icons.Filled.Shuffle,
-                                contentDescription = "Phát ngẫu nhiên",
+                                contentDescription = stringResource(R.string.common_shuffle),
                                 onClick = onToggleShuffle,
                                 iconTint = if (playbackSnapshot.isShuffle) {
                                     GrandSoniqAccent
@@ -1131,7 +1162,7 @@ internal fun PlaylistDetailContent(
                                 }
                             )
                             PrimaryPlayPillButton(
-                                text = "Phát",
+                                text = stringResource(R.string.common_play),
                                 onClick = onPlayAll
                             )
                         }
@@ -1152,7 +1183,7 @@ internal fun PlaylistDetailContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Playlist chưa có bài hát nào.",
+                        text = stringResource(R.string.playlist_empty_songs),
                         color = GrandSoniqTextMuted,
                         fontSize = 14.sp
                     )
@@ -1167,7 +1198,7 @@ internal fun PlaylistDetailContent(
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Thêm bài hát")
+                            Text(stringResource(R.string.playlist_add_songs_cta))
                         }
                     }
                 }
@@ -1286,7 +1317,7 @@ private fun PlaylistTopBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Quay lại",
+                contentDescription = stringResource(R.string.common_back),
                 tint = GrandSoniqTextPrimary
             )
         }
@@ -1300,7 +1331,7 @@ private fun PlaylistTopBar(
             ) {
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
-                    contentDescription = "Tùy chọn playlist",
+                    contentDescription = stringResource(R.string.playlist_options_desc),
                     tint = GrandSoniqTextPrimary
                 )
             }
@@ -1378,13 +1409,13 @@ private fun PlaylistEditDetailsSheet(
                     enabled = !isSaving
                 ) {
                     Text(
-                        text = "Hủy",
+                        text = stringResource(R.string.common_cancel),
                         color = if (isSaving) GrandSoniqTextMuted else GrandSoniqTextPrimary,
                         fontSize = 15.sp
                     )
                 }
                 Text(
-                    text = "Tên và thông tin chi tiết",
+                    text = stringResource(R.string.playlist_edit_details_title),
                     color = GrandSoniqTextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -1401,7 +1432,7 @@ private fun PlaylistEditDetailsSheet(
                         )
                     } else {
                         Text(
-                            text = "Lưu",
+                            text = stringResource(R.string.common_save),
                             color = if (canSave) GrandSoniqAccent else GrandSoniqTextMuted,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -1462,7 +1493,7 @@ private fun PlaylistEditDetailsSheet(
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.PhotoCamera,
-                                contentDescription = "Chọn ảnh bìa",
+                                contentDescription = stringResource(R.string.playlist_choose_cover_desc),
                                 tint = GrandSoniqTextMuted,
                                 modifier = Modifier.size(34.dp)
                             )
@@ -1494,7 +1525,7 @@ private fun PlaylistEditDetailsSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.PhotoCamera,
-                                    contentDescription = "Đổi ảnh bìa playlist",
+                                    contentDescription = stringResource(R.string.playlist_change_cover_desc),
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1508,7 +1539,7 @@ private fun PlaylistEditDetailsSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Đổi ảnh",
+                                text = stringResource(R.string.playlist_change_cover_btn),
                                 color = GrandSoniqAccent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1516,7 +1547,7 @@ private fun PlaylistEditDetailsSheet(
                             )
                             Text(text = "·", color = GrandSoniqTextMuted, fontSize = 11.sp)
                             Text(
-                                text = "Hoàn tác",
+                                text = stringResource(R.string.common_undo),
                                 color = GrandSoniqTextMuted,
                                 fontSize = 11.sp,
                                 modifier = Modifier.clickable { selectedCoverUri = null }
@@ -1524,7 +1555,10 @@ private fun PlaylistEditDetailsSheet(
                         }
                     } else {
                         Text(
-                            text = if (isSaving && selectedCoverUri != null) "Đang tải ảnh..." else "Chạm để đổi ảnh",
+                            text = stringResource(
+                                if (isSaving && selectedCoverUri != null) R.string.playlist_uploading_cover
+                                else R.string.playlist_tap_to_change_cover
+                            ),
                             color = GrandSoniqTextMuted,
                             fontSize = 11.sp
                         )
@@ -1539,7 +1573,9 @@ private fun PlaylistEditDetailsSheet(
                         value = name,
                         onValueChange = { name = it },
                         enabled = !isSaving,
-                        placeholder = { Text("Tên danh sách phát", color = GrandSoniqTextMuted) },
+                        placeholder = {
+                            Text(stringResource(R.string.playlist_name_placeholder), color = GrandSoniqTextMuted)
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(8.dp),
                         colors = fieldColors,
@@ -1549,7 +1585,9 @@ private fun PlaylistEditDetailsSheet(
                         value = description,
                         onValueChange = { description = it },
                         enabled = !isSaving,
-                        placeholder = { Text("Thêm phần mô tả", color = GrandSoniqTextMuted) },
+                        placeholder = {
+                            Text(stringResource(R.string.playlist_desc_placeholder), color = GrandSoniqTextMuted)
+                        },
                         minLines = 2,
                         maxLines = 4,
                         shape = RoundedCornerShape(8.dp),
@@ -1563,14 +1601,16 @@ private fun PlaylistEditDetailsSheet(
 
             SheetActionRow(
                 icon = if (isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
-                label = if (isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
+                label = stringResource(
+                    if (isPublic) R.string.playlist_set_private else R.string.playlist_set_public
+                ),
                 onClick = { if (!isSaving) isPublic = !isPublic }
             )
 
             if (canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xóa danh sách phát",
+                    label = stringResource(R.string.playlist_delete_option),
                     onClick = { if (!isSaving) onRequestDelete() }
                 )
             }
@@ -1628,12 +1668,15 @@ private fun PlaylistMenuBottomSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val ownerLabel = stringResource(
+                        R.string.playlist_by_owner,
+                        playlist.ownerName.ifBlank { "GrandSoniq" }
+                    )
+                    val visTypeLabel = stringResource(
+                        if (playlist.isPublic) R.string.playlist_type_public else R.string.playlist_type_private
+                    )
                     Text(
-                        text = buildString {
-                            append("của ${playlist.ownerName.ifBlank { "GrandSoniq" }}")
-                            append(" · ")
-                            append(if (playlist.isPublic) "Danh sách phát công khai" else "Danh sách phát riêng tư")
-                        },
+                        text = "$ownerLabel · $visTypeLabel",
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -1650,48 +1693,53 @@ private fun PlaylistMenuBottomSheet(
             if (state.canShare || state.canEditMetadata) {
                 SheetActionRow(
                     icon = Icons.Outlined.Share,
-                    label = if (state.canShare) "Chia sẻ" else "Chia sẻ (cần bật Công khai)",
+                    label = stringResource(
+                        if (state.canShare) R.string.common_share else R.string.playlist_share_needs_public
+                    ),
                     onClick = onShare
                 )
             }
             if (state.canEditMetadata) {
                 SheetActionRow(
                     icon = Icons.Outlined.Edit,
-                    label = "Tên và thông tin chi tiết",
+                    label = stringResource(R.string.playlist_edit_details_title),
                     onClick = onEditDetails
                 )
             }
             if (state.canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xóa danh sách phát",
+                    label = stringResource(R.string.playlist_delete_option),
                     onClick = onDelete
                 )
             }
             if (state.canManageMembers) {
                 SheetActionRow(
                     icon = Icons.Outlined.PersonAdd,
-                    label = "Mời cộng sự",
+                    label = stringResource(R.string.playlist_invite_collaborators),
                     onClick = onInvite
                 )
             }
             if (state.members.isNotEmpty()) {
                 SheetActionRow(
                     icon = Icons.Outlined.Group,
-                    label = "Thành viên & vai trò (${state.members.size})",
+                    label = stringResource(R.string.playlist_members_and_roles, state.members.size),
                     onClick = onOpenMembers
                 )
             }
             if (state.canEdit) {
                 SheetActionRow(
                     icon = Icons.Filled.Add,
-                    label = "Thêm bài hát",
+                    label = stringResource(R.string.playlist_add_songs_cta),
                     onClick = onAddSongs
                 )
                 if (state.songs.size > 1) {
                     SheetActionRow(
                         icon = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
-                        label = if (state.isReorderingSongs) "Hoàn tất sắp xếp" else "Sắp xếp bài hát",
+                        label = stringResource(
+                            if (state.isReorderingSongs) R.string.playlist_reorder_done_option
+                            else R.string.playlist_reorder_option
+                        ),
                         onClick = onToggleReorder
                     )
                 }
@@ -1699,14 +1747,19 @@ private fun PlaylistMenuBottomSheet(
             if (!state.isOwner) {
                 SheetActionRow(
                     icon = if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                    label = if (state.isSaved) "Xóa khỏi thư viện" else "Thêm vào thư viện",
+                    label = stringResource(
+                        if (state.isSaved) R.string.playlist_remove_from_library
+                        else R.string.playlist_add_to_library
+                    ),
                     onClick = onToggleSave
                 )
             }
             if (state.canEditMetadata) {
                 SheetActionRow(
                     icon = if (playlist.isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
-                    label = if (playlist.isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
+                    label = stringResource(
+                        if (playlist.isPublic) R.string.playlist_set_private else R.string.playlist_set_public
+                    ),
                     onClick = onTogglePublic
                 )
             }
@@ -1734,8 +1787,10 @@ private fun PlaylistShareBottomSheet(
             isCollabInvite = playlist.isCollaborative
         )
     }
-    val shareText = remember(playlist.id, playlist.name, playlist.ownerName, playlist.isCollaborative) {
+    val context = LocalContext.current
+    val shareText = remember(playlist.id, playlist.name, playlist.ownerName, playlist.isCollaborative, context) {
         GrandSoniqShareLinks.playlistShareText(
+            context = context,
             playlistName = playlist.name,
             playlistId = playlist.id,
             ownerName = playlist.ownerName,
@@ -1798,7 +1853,10 @@ private fun PlaylistShareBottomSheet(
                         iconSizeFraction = 0.6f
                     )
                     Text(
-                        text = "Danh sách phát của ${playlist.ownerName.ifBlank { "GrandSoniq" }}",
+                        text = stringResource(
+                            R.string.playlist_header_of,
+                            playlist.ownerName.ifBlank { "GrandSoniq" }
+                        ),
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -1839,13 +1897,13 @@ private fun PlaylistShareBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Mời dưới dạng cộng sự",
+                            text = stringResource(R.string.playlist_invite_as_collab),
                             color = GrandSoniqTextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Người cộng tác sẽ có thể thêm bài hát",
+                            text = stringResource(R.string.playlist_invite_collab_desc_sheet),
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
                         )
@@ -1870,7 +1928,7 @@ private fun PlaylistShareBottomSheet(
             ) {
                 ShareCircleOption(
                     icon = Icons.Outlined.Link,
-                    label = "Sao chép\nliên kết",
+                    label = stringResource(R.string.playlist_copy_link_multiline),
                     onClick = { onCopyLink(shareUrl) }
                 )
                 ShareCircleOption(
@@ -1880,7 +1938,7 @@ private fun PlaylistShareBottomSheet(
                 )
                 ShareCircleOption(
                     icon = Icons.Outlined.Share,
-                    label = "Chia sẻ\nliên kết",
+                    label = stringResource(R.string.playlist_share_link_multiline),
                     onClick = { onShareSystem(shareText) }
                 )
             }
@@ -1964,7 +2022,7 @@ private fun PlaylistRoleBadge(role: PlaylistRole) {
         border = BorderStroke(1.dp, textColor.copy(alpha = 0.35f))
     ) {
         Text(
-            text = "Vai trò của bạn: ${role.displayNameVi}",
+            text = stringResource(R.string.playlist_your_role, stringResource(role.displayNameRes)),
             color = textColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2003,7 +2061,7 @@ private fun ReorderableSongRow(
     ) {
         Icon(
             imageVector = Icons.Rounded.DragHandle,
-            contentDescription = "Kéo để đổi thứ tự",
+            contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
             tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
             modifier = Modifier
                 .size(26.dp)
@@ -2071,7 +2129,7 @@ private fun CollaborativeMembersSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Thành viên cộng tác (${members.size})",
+                    text = stringResource(R.string.playlist_collab_members_title, members.size),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = GrandSoniqTextPrimary
@@ -2088,7 +2146,11 @@ private fun CollaborativeMembersSheet(
                     ) {
                         Icon(Icons.Outlined.PersonAdd, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Mời", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(
+                            stringResource(R.string.playlist_invite_short),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                     }
                 }
             }
@@ -2124,7 +2186,11 @@ private fun CollaborativeMembersSheet(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = member.displayName + if (isSelf) " (Bạn)" else "",
+                                text = member.displayName + if (isSelf) {
+                                    stringResource(R.string.playlist_member_self_suffix)
+                                } else {
+                                    ""
+                                },
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2148,7 +2214,7 @@ private fun CollaborativeMembersSheet(
                             border = BorderStroke(1.dp, roleColor.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = member.role.displayNameVi,
+                                text = stringResource(member.role.displayNameRes),
                                 color = roleColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2163,7 +2229,7 @@ private fun CollaborativeMembersSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "Xóa thành viên",
+                                    contentDescription = stringResource(R.string.playlist_remove_member_desc),
                                     tint = Color(0xFFFF7A7A),
                                     modifier = Modifier.size(18.dp)
                                 )

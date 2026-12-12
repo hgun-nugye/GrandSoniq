@@ -1,20 +1,25 @@
 package ntu.ntth.grandsoniq
 
 import android.app.Application
+import android.content.Context
 import com.facebook.FacebookSdk
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.notifications.FollowedArtistReleaseMonitor
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -43,6 +48,12 @@ class GrandSoniqApp : Application() {
     lateinit var settingsRepository: SettingsRepository
 
     @Inject
+    lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var appLocaleManager: AppLocaleManager
+
+    @Inject
     lateinit var audioEngineHost: AudioEngineHost
 
     @Inject
@@ -53,6 +64,10 @@ class GrandSoniqApp : Application() {
 
     @Inject
     lateinit var followedArtistReleaseMonitor: FollowedArtistReleaseMonitor
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocaleManager.wrapBaseContext(base))
+    }
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
@@ -81,7 +96,9 @@ class GrandSoniqApp : Application() {
             accessControlManager.reportDenial(
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.PREVIEW_LIMIT_REACHED,
-                    message = "Bạn đã nghe hết ${secs} giây nghe thử ở chế độ Khách. Đăng nhập tài khoản Free hoặc Premium để nghe trọn bài."
+                    message = appLocaleManager.getString(R.string.preview_guest_limit_reached, secs),
+                    messageRes = R.string.preview_guest_limit_reached,
+                    messageArgs = listOf(secs)
                 )
             )
         }
@@ -99,6 +116,7 @@ class GrandSoniqApp : Application() {
             }
         }
         appScope.launch(Dispatchers.IO) {
+            settingsRepository.initializeLanguage()
             val prefs = runCatching { settingsRepository.observePlayerPreferences().first() }.getOrNull()
             val quality = runCatching { settingsRepository.audioQuality.first() }.getOrNull()
             val dataSaver = runCatching { settingsRepository.dataSaver.first() }.getOrDefault(false)
@@ -139,6 +157,26 @@ class GrandSoniqApp : Application() {
             sleepTimerManager.timerElapsed.collect {
                 settingsRepository.updatePlayerPreferences { it.copy(sleepTimerEndMs = null) }
             }
+        }
+        appScope.launch {
+            authRepository.observeCurrentUser()
+                .map { it?.uid }
+                .distinctUntilChanged()
+                .collect { uid ->
+                    if (uid.isNullOrBlank()) {
+                        settingsRepository.stopRemoteLanguageSync()
+                    } else {
+                        settingsRepository.syncLanguageForSignedInUser(uid)
+                    }
+                }
+        }
+        appScope.launch {
+            appLocaleManager.currentLanguage
+                .drop(1)
+                .distinctUntilChanged()
+                .collect {
+                    notificationManager.ensureNotificationChannels()
+                }
         }
         widgetSyncManager.startObserving()
         followedArtistReleaseMonitor.startObserving()

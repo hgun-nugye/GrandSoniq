@@ -186,10 +186,10 @@ internal fun AccountGate(
                     }
                     if (showExit) {
                         GrandSoniqConfirmDialog(
-                            title = "Quay về đăng nhập?",
-                            message = "Bạn có thể tiếp tục thiết lập khi đăng nhập lại.",
-                            confirmText = "Đăng xuất",
-                            dismissText = "Ở lại",
+                            title = stringResource(R.string.onboarding_exit_title),
+                            message = stringResource(R.string.onboarding_exit_message),
+                            confirmText = stringResource(R.string.onboarding_sign_out),
+                            dismissText = stringResource(R.string.onboarding_stay),
                             isDestructive = true,
                             onConfirm = viewModel::signOut,
                             onDismiss = { showExit = false }
@@ -210,10 +210,10 @@ private fun OfflineLimitedAccount(onSignOut: () -> Unit) {
     }
     if (showSignOutConfirmation) {
         GrandSoniqConfirmDialog(
-            title = "Đăng xuất khỏi chế độ ngoại tuyến?",
-            message = "Bạn có thể đăng nhập lại khi có kết nối mạng.",
-            confirmText = "Đăng xuất",
-            dismissText = "Ở lại",
+            title = stringResource(R.string.onboarding_offline_exit_title),
+            message = stringResource(R.string.onboarding_offline_exit_message),
+            confirmText = stringResource(R.string.onboarding_sign_out),
+            dismissText = stringResource(R.string.onboarding_stay),
             isDestructive = true,
             onConfirm = onSignOut,
             onDismiss = { showSignOutConfirmation = false }
@@ -223,7 +223,7 @@ private fun OfflineLimitedAccount(onSignOut: () -> Unit) {
 
 @Composable
 private fun AccountStatus(
-    message: String = "Chưa tải được trạng thái tài khoản.",
+    message: String = stringResource(R.string.onboarding_status_unavailable),
     onRetry: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null
 ) {
@@ -235,11 +235,11 @@ private fun AccountStatus(
         ) {
             if (onRetry == null) {
                 CircularProgressIndicator(color = GrandSoniqAccent)
-                Text("Đang kiểm tra tài khoản…", color = GrandSoniqTextMuted, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.onboarding_status_checking), color = GrandSoniqTextMuted, textAlign = TextAlign.Center)
             } else {
                 Text(message, color = GrandSoniqTextPrimary, textAlign = TextAlign.Center)
-                TextButton(onClick = onRetry) { Text("Thử lại", color = GrandSoniqAccent) }
-                if (onSignOut != null) TextButton(onClick = onSignOut) { Text("Đăng xuất", color = GrandSoniqTextMuted) }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry), color = GrandSoniqAccent) }
+                if (onSignOut != null) TextButton(onClick = onSignOut) { Text(stringResource(R.string.onboarding_sign_out), color = GrandSoniqTextMuted) }
             }
         }
     }
@@ -261,7 +261,7 @@ private fun OnboardingPage(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = GrandSoniqTextPrimary)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = GrandSoniqTextPrimary)
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(totalSteps) { index ->
@@ -273,7 +273,7 @@ private fun OnboardingPage(
                         )
                     }
                 }
-                Text("Bước $step/$totalSteps", color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.onboarding_step_format, step, totalSteps), color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
             }
             body(Modifier.weight(1f).fillMaxWidth())
             footer()
@@ -307,7 +307,7 @@ private fun StepFooter(
     ) {
         if (onSkip != null) {
             TextButton(onClick = onSkip, enabled = !busy) {
-                Text("Bỏ qua", color = GrandSoniqTextMuted, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.onboarding_skip), color = GrandSoniqTextMuted, fontWeight = FontWeight.SemiBold)
             }
         }
         Button(
@@ -342,25 +342,25 @@ private fun EmailCodeScreen(
     OnboardingPage(
         step = 1,
         onBack = onBack,
-        footer = { StepFooter("Xác nhận", canVerify, state.request == OnboardingRequest.Verifying, { onVerify(code) }) }
+        footer = { StepFooter(stringResource(R.string.onboarding_confirm), canVerify, state.request == OnboardingRequest.Verifying, { onVerify(code) }) }
     ) { modifier ->
         Column(
             modifier = modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(56.dp), tint = GrandSoniqAccent)
-            PageTitle("Xác nhận email")
+            PageTitle(stringResource(R.string.onboarding_email_title))
             if (email.isBlank()) {
-                Text("Tài khoản này chưa có email. Hãy quay lại và đăng nhập bằng tài khoản có email.", color = GrandSoniqError)
+                Text(stringResource(R.string.onboarding_email_missing), color = GrandSoniqError)
             } else {
-                Text("Nhập mã 6 số được gửi đến\n$email", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.onboarding_email_prompt, email), color = GrandSoniqTextMuted)
                 CodeInput(code, enabled = idle, onChange = { code = it }, onConfirm = { if (canVerify) onVerify(code) })
                 TextButton(onClick = onResend, enabled = idle && state.resendSeconds == 0) {
                     Text(
                         when {
-                            state.request == OnboardingRequest.Sending -> "Đang gửi mã…"
-                            state.resendSeconds > 0 -> "Gửi lại mã sau ${state.resendSeconds} giây"
-                            else -> "Gửi lại mã"
+                            state.request == OnboardingRequest.Sending -> stringResource(R.string.onboarding_code_sending)
+                            state.resendSeconds > 0 -> stringResource(R.string.onboarding_code_resend_wait, state.resendSeconds)
+                            else -> stringResource(R.string.onboarding_code_resend)
                         },
                         color = if (idle && state.resendSeconds == 0) GrandSoniqAccent else GrandSoniqTextMuted
                     )
@@ -378,12 +378,13 @@ private fun EmailCodeScreen(
 @Composable
 private fun CodeInput(code: String, enabled: Boolean, onChange: (String) -> Unit, onConfirm: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val codeSemanticDesc = stringResource(R.string.onboarding_code_semantics)
     BasicTextField(
         value = code,
         onValueChange = { onChange(it.filter { digit -> digit in '0'..'9' }.take(6)) },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-            .semantics { contentDescription = "Mã xác nhận 6 số" },
+            .semantics { contentDescription = codeSemanticDesc },
         textStyle = TextStyle(color = Color.Transparent),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
@@ -412,7 +413,12 @@ private fun CodeInput(code: String, enabled: Boolean, onChange: (String) -> Unit
     )
 }
 
-private val GenderLabels = mapOf("female" to "Nữ", "male" to "Nam", "other" to "Khác", "unspecified" to "Không muốn trả lời")
+private val GenderLabelRes = mapOf(
+    "female" to R.string.gender_female,
+    "male" to R.string.gender_male,
+    "other" to R.string.gender_other,
+    "unspecified" to R.string.gender_unspecified
+)
 
 @Composable
 private fun PersonalDetailsScreen(
@@ -433,26 +439,28 @@ private fun PersonalDetailsScreen(
         step = totalSteps - 1,
         totalSteps = totalSteps,
         onBack = onBack,
-        footer = { StepFooter("Tiếp tục", name.isNotBlank(), saving, { onSave(name, birthday, gender) }, onSkip) }
+        footer = { StepFooter(stringResource(R.string.onboarding_continue), name.isNotBlank(), saving, { onSave(name, birthday, gender) }, onSkip) }
     ) { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            PageTitle("Thông tin cá nhân")
-            OnboardingField(value = name, onChange = { name = it.take(80) }, label = "Họ và tên", enabled = !saving)
+            PageTitle(stringResource(R.string.onboarding_personal_title))
+            OnboardingField(value = name, onChange = { name = it.take(80) }, label = stringResource(R.string.onboarding_full_name), enabled = !saving)
             val displayedDate = birthday?.split("-")?.reversed()?.joinToString("/")
             PickerField(
-                label = "Ngày sinh",
-                value = displayedDate ?: "Chọn ngày sinh",
+                label = stringResource(R.string.onboarding_birthday),
+                value = displayedDate ?: stringResource(R.string.onboarding_birthday_pick),
                 enabled = !saving,
                 onClick = { showBirthdayPicker = true }
             ) { Icon(Icons.Outlined.DateRange, contentDescription = null, tint = GrandSoniqTextMuted) }
             Box {
-                PickerField("Giới tính", GenderLabels[gender] ?: "Chọn giới tính", !saving, { showGenders = true }) {
+                val genderValueText = gender?.let { GenderLabelRes[it] }?.let { stringResource(it) }
+                    ?: stringResource(R.string.onboarding_gender_pick)
+                PickerField(stringResource(R.string.onboarding_gender), genderValueText, !saving, { showGenders = true }) {
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = GrandSoniqTextMuted)
                 }
                 DropdownMenu(expanded = showGenders, onDismissRequest = { showGenders = false }) {
-                    GenderLabels.forEach { (value, label) ->
+                    GenderLabelRes.forEach { (value, labelRes) ->
                         DropdownMenuItem(
-                            text = { Text(label) },
+                            text = { Text(stringResource(labelRes)) },
                             onClick = {
                                 gender = value
                                 showGenders = false
@@ -539,22 +547,22 @@ private fun FavoriteArtistsScreen(
         step = totalSteps,
         totalSteps = totalSteps,
         onBack = onBack,
-        footer = { StepFooter("Hoàn tất", selected.isNotEmpty(), saving, { onConfirm(selected.toSet()) }, onSkip) }
+        footer = { StepFooter(stringResource(R.string.onboarding_finish), selected.isNotEmpty(), saving, { onConfirm(selected.toSet()) }, onSkip) }
     ) { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PageTitle("Chọn nghệ sĩ yêu thích")
-            Text("Chọn nghệ sĩ bạn muốn nghe nhiều hơn", color = GrandSoniqTextMuted)
-            OnboardingField(query, { query = it }, "Tìm nghệ sĩ", !saving) {
+            PageTitle(stringResource(R.string.onboarding_artists_title))
+            Text(stringResource(R.string.onboarding_artists_subtitle), color = GrandSoniqTextMuted)
+            OnboardingField(query, { query = it }, stringResource(R.string.onboarding_artists_search), !saving) {
                 Icon(Icons.Outlined.Search, contentDescription = null)
             }
             when {
                 state.loadingArtists -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = GrandSoniqAccent)
                 state.artistLoadFailed -> {
-                    Text("Không tải được danh sách nghệ sĩ.", color = GrandSoniqError)
-                    TextButton(onClick = onRetry) { Text("Thử lại", color = GrandSoniqAccent) }
+                    Text(stringResource(R.string.onboarding_artists_load_failed), color = GrandSoniqError)
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry), color = GrandSoniqAccent) }
                 }
                 filtered.isEmpty() -> Text(
-                    if (query.isBlank()) "Chưa có nghệ sĩ để chọn." else "Không tìm thấy nghệ sĩ.",
+                    if (query.isBlank()) stringResource(R.string.onboarding_artists_empty) else stringResource(R.string.onboarding_artists_not_found),
                     color = GrandSoniqTextMuted
                 )
                 else -> LazyVerticalGrid(

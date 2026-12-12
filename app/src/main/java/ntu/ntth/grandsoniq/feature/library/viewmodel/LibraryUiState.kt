@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.library.viewmodel
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
@@ -7,13 +9,13 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 
-enum class LibraryFilter(val label: String) {
-    ALL("Tất cả"),
-    PLAYLISTS("Playlist"),
-    ALBUMS("Album"),
-    ARTISTS("Nghệ sĩ"),
-    FAVORITES("Yêu thích"),
-    LOCAL("Trên máy")
+enum class LibraryFilter(@param:StringRes val labelRes: Int) {
+    ALL(R.string.library_filter_all),
+    PLAYLISTS(R.string.library_filter_playlists),
+    ALBUMS(R.string.library_filter_albums),
+    ARTISTS(R.string.library_filter_artists),
+    FAVORITES(R.string.library_filter_favorites),
+    LOCAL(R.string.library_filter_local)
 }
 
 data class LibraryUiState(

@@ -50,7 +50,7 @@ data class PlayerUiState(
     val crossfadeSeconds: Int = 0,
     val gaplessEnabled: Boolean = true,
     val replayGainState: ReplayGainState = ReplayGainState(),
-    val outputDeviceLabel: String = "Điện thoại này",
+    val outputDeviceLabel: String = "",
     val isExternalOutputDevice: Boolean = false,
     val isBluetoothOutputDevice: Boolean = false,
     val errorMessage: String? = null,

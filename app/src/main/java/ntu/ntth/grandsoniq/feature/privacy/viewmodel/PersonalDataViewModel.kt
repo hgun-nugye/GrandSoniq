@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.privacy.data.PersonalDataRepository
 import javax.inject.Inject
@@ -18,7 +20,8 @@ import javax.inject.Inject
 class PersonalDataViewModel @Inject constructor(
     private val personalDataRepository: PersonalDataRepository,
     private val authRepository: AuthRepository,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PersonalDataUiState())
@@ -55,7 +58,7 @@ class PersonalDataViewModel @Inject constructor(
         val current = _uiState.value
         if (!current.isSignedIn) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ tài khoản đã đăng nhập mới có quyền xuất dữ liệu cá nhân.")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.privacy_err_export_owner_only))
             }
             return
         }
@@ -69,7 +72,7 @@ class PersonalDataViewModel @Inject constructor(
                         it.copy(
                             isExporting = false,
                             exportResult = result,
-                            feedbackMessage = "Đã tạo tệp xuất dữ liệu (${result.fileName})"
+                            feedbackMessage = appLocaleManager.getString(R.string.privacy_export_success, result.fileName)
                         )
                     }
                 }
@@ -77,7 +80,7 @@ class PersonalDataViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isExporting = false,
-                            feedbackMessage = err.localizedMessage ?: "Không thể xuất dữ liệu cá nhân"
+                            feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.privacy_err_export_failed)
                         )
                     }
                 }
@@ -87,7 +90,7 @@ class PersonalDataViewModel @Inject constructor(
     fun openDeleteIdentityDialog() {
         if (!_uiState.value.isSignedIn) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ tài khoản đã đăng nhập mới có quyền xóa tài khoản.")
+                it.copy(feedbackMessage = appLocaleManager.getString(R.string.privacy_err_delete_owner_only))
             }
             return
         }
@@ -112,7 +115,7 @@ class PersonalDataViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     showDeleteIdentityDialog = false,
-                    feedbackMessage = "Chỉ chủ tài khoản mới có quyền xóa tài khoản."
+                    feedbackMessage = appLocaleManager.getString(R.string.privacy_err_delete_owner_only)
                 )
             }
             return
@@ -137,7 +140,7 @@ class PersonalDataViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isDeletingAccount = false,
-                        feedbackMessage = err.localizedMessage ?: "Xác thực hoặc xóa tài khoản thất bại"
+                        feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.privacy_err_delete_failed)
                     )
                 }
             }

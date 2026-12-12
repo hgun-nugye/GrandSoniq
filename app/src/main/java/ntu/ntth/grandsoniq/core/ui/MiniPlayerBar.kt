@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -374,14 +375,14 @@ fun MiniPlayerBar(
                     if (isPlaying) {
                         Icon(
                             imageVector = Icons.Filled.Pause,
-                            contentDescription = "Tạm dừng",
+                            contentDescription = stringResource(R.string.common_pause),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
                     } else {
                         Icon(
                             painter = painterResource(R.drawable.ic_play),
-                            contentDescription = "Phát",
+                            contentDescription = stringResource(R.string.common_play),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
@@ -393,7 +394,7 @@ fun MiniPlayerBar(
                 }) {
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "Bài tiếp theo",
+                        contentDescription = stringResource(R.string.common_next_track),
                         tint = if (homeStyle) HomeDesign.Text else GrandSoniqTextPrimary,
                         modifier = Modifier.size(24.dp)
                     )

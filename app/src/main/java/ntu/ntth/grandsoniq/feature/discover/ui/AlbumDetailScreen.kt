@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
@@ -134,6 +136,7 @@ fun AlbumDetailScreen(
             onToggleDownload = { viewModel.toggleDownloadAlbum(onPremiumRequired) },
             onShare = {
                 val shareText = GrandSoniqShareLinks.albumShareText(
+                    context = context,
                     title = state.album.title,
                     artistName = state.album.artistName,
                     albumId = state.album.id
@@ -143,7 +146,9 @@ fun AlbumDetailScreen(
                     putExtra(Intent.EXTRA_SUBJECT, state.album.title)
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết album"))
+                context.startActivity(
+                    Intent.createChooser(sendIntent, context.getString(R.string.album_share_chooser))
+                )
             },
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
@@ -152,7 +157,7 @@ fun AlbumDetailScreen(
             onAddSongToQueue = { song ->
                 val result = viewModel.enqueueSong(song)
                 coroutineScope.launch {
-                    showQueueAddedSnackbar(snackbarHostState, song, result) {
+                    showQueueAddedSnackbar(context, snackbarHostState, song, result) {
                         viewModel.undoEnqueueSong(song.id)
                     }
                 }
@@ -191,7 +196,7 @@ fun AlbumDetailScreen(
                 )
                 AlbumSheetActionRow(
                     icon = Icons.Filled.PlayArrow,
-                    label = "Phát bài hát này",
+                    label = stringResource(R.string.song_action_play),
                     onClick = {
                         viewModel.playSong(song)
                         selectedSongForSheet = null
@@ -199,7 +204,11 @@ fun AlbumDetailScreen(
                 )
                 AlbumSheetActionRow(
                     icon = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    label = if (isFav) "Bỏ khỏi bài hát đã thích" else "Thêm vào bài hát đã thích",
+                    label = if (isFav) {
+                        stringResource(R.string.song_action_unfavorite)
+                    } else {
+                        stringResource(R.string.song_action_favorite)
+                    },
                     tint = if (isFav) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleFavoriteSong(song)
@@ -208,7 +217,11 @@ fun AlbumDetailScreen(
                 )
                 AlbumSheetActionRow(
                     icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
-                    label = if (isDown) "Xóa bản tải xuống" else "Tải xuống nghe ngoại tuyến",
+                    label = if (isDown) {
+                        stringResource(R.string.song_action_delete_download)
+                    } else {
+                        stringResource(R.string.song_action_download_offline)
+                    },
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleDownloadSong(song, onPremiumRequired)
@@ -218,7 +231,7 @@ fun AlbumDetailScreen(
                 song.resolvedArtists().forEach { (artistId, artistName) ->
                     AlbumSheetActionRow(
                         icon = Icons.Rounded.Person,
-                        label = "Xem hồ sơ nghệ sĩ ($artistName)",
+                        label = stringResource(R.string.album_view_artist_named, artistName),
                         onClick = {
                             selectedSongForSheet = null
                             onArtistClick(artistId)
@@ -256,7 +269,11 @@ internal fun AlbumDetailContent(
     if (state.errorMessage != null) {
         Column(modifier.fillMaxSize()) {
             IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại", tint = GrandSoniqTextPrimary)
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    stringResource(R.string.common_back),
+                    tint = GrandSoniqTextPrimary
+                )
             }
             ErrorStateView(
                 message = state.errorMessage,
@@ -302,7 +319,7 @@ internal fun AlbumDetailContent(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Quay lại",
+                                contentDescription = stringResource(R.string.common_back),
                                 tint = GrandSoniqTextPrimary
                             )
                         }
@@ -310,7 +327,7 @@ internal fun AlbumDetailContent(
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = "Menu album",
+                                    contentDescription = stringResource(R.string.album_menu_desc),
                                     tint = GrandSoniqTextPrimary
                                 )
                             }
@@ -321,7 +338,12 @@ internal fun AlbumDetailContent(
                             ) {
                                 if (album.artistId.isNotBlank()) {
                                     DropdownMenuItem(
-                                        text = { Text("Xem hồ sơ nghệ sĩ", color = GrandSoniqTextPrimary) },
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.album_view_artist),
+                                                color = GrandSoniqTextPrimary
+                                            )
+                                        },
                                         leadingIcon = {
                                             Icon(Icons.Rounded.Person, null, tint = GrandSoniqAccent)
                                         },
@@ -334,7 +356,11 @@ internal fun AlbumDetailContent(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            if (state.isSaved) "Bỏ lưu album" else "Lưu vào thư viện",
+                                            if (state.isSaved) {
+                                                stringResource(R.string.album_unsave)
+                                            } else {
+                                                stringResource(R.string.album_save_to_library)
+                                            },
                                             color = GrandSoniqTextPrimary
                                         )
                                     },
@@ -397,7 +423,9 @@ internal fun AlbumDetailContent(
                             iconSizeFraction = 0.6f
                         )
                         Text(
-                            text = album.artistName.ifBlank { artist?.name ?: "Nghệ sĩ" },
+                            text = album.artistName.ifBlank {
+                                artist?.name ?: stringResource(R.string.common_artist)
+                            },
                             color = GrandSoniqTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
@@ -405,7 +433,7 @@ internal fun AlbumDetailContent(
                         if (artist?.isVerified == true) {
                             Icon(
                                 imageVector = Icons.Filled.Verified,
-                                contentDescription = "Nghệ sĩ xác minh",
+                                contentDescription = stringResource(R.string.album_verified_artist_desc),
                                 tint = GrandSoniqAccent,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -414,12 +442,19 @@ internal fun AlbumDetailContent(
 
                     Spacer(Modifier.height(4.dp))
 
+                    val albumTypeLabel = stringResource(R.string.home_album_fallback)
+                    val tracksCountLabel = stringResource(R.string.home_album_tracks_count, state.songs.size)
+                    val minutesLabel = if (totalMinutes > 0L) {
+                        stringResource(R.string.album_minutes_count, totalMinutes)
+                    } else {
+                        null
+                    }
                     Text(
                         text = buildList {
-                            add("Album")
+                            add(albumTypeLabel)
                             if (releaseYear.isNotBlank()) add(releaseYear)
-                            add("${state.songs.size} bài hát")
-                            if (totalMinutes > 0L) add("$totalMinutes phút")
+                            add(tracksCountLabel)
+                            if (minutesLabel != null) add(minutesLabel)
                         }.joinToString(" · "),
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
@@ -446,7 +481,7 @@ internal fun AlbumDetailContent(
                                     } else {
                                         Icons.Outlined.BookmarkAdd
                                     },
-                                    contentDescription = "Lưu album",
+                                    contentDescription = stringResource(R.string.album_save_desc),
                                     tint = if (state.isSaved) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -458,7 +493,7 @@ internal fun AlbumDetailContent(
                                     } else {
                                         Icons.Outlined.DownloadForOffline
                                     },
-                                    contentDescription = "Tải album",
+                                    contentDescription = stringResource(R.string.album_download_desc),
                                     tint = if (allDownloaded) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -466,7 +501,7 @@ internal fun AlbumDetailContent(
                             IconButton(onClick = onShare) {
                                 Icon(
                                     imageVector = Icons.Outlined.Share,
-                                    contentDescription = "Chia sẻ",
+                                    contentDescription = stringResource(R.string.common_share),
                                     tint = GrandSoniqTextPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -479,7 +514,7 @@ internal fun AlbumDetailContent(
                         ) {
                             RoundActionIconButton(
                                 icon = Icons.Filled.Shuffle,
-                                contentDescription = "Phát ngẫu nhiên",
+                                contentDescription = stringResource(R.string.common_shuffle),
                                 onClick = onToggleShuffle,
                                 iconTint = if (playbackSnapshot.isShuffle) {
                                     GrandSoniqAccent
@@ -488,7 +523,7 @@ internal fun AlbumDetailContent(
                                 }
                             )
                             PrimaryPlayPillButton(
-                                text = "Phát",
+                                text = stringResource(R.string.common_play),
                                 onClick = onPlayAll
                             )
                         }
@@ -502,7 +537,7 @@ internal fun AlbumDetailContent(
         if (state.songs.isEmpty()) {
             item {
                 Text(
-                    text = "Album chưa có bài hát nào.",
+                    text = stringResource(R.string.album_empty_songs),
                     color = GrandSoniqTextMuted,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)

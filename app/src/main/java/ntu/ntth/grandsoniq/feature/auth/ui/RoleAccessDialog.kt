@@ -42,10 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccountAccessSummary
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
@@ -76,8 +79,9 @@ fun RoleAccessDialog(
     onTestAiPlaylist: suspend () -> PermissionCheckResult = { PermissionChecker.check(user, AppPermission.GENERATE_AI_PLAYLIST, config = tierConfig, usage = dailyUsage) },
     onOpenGovernanceConsole: (() -> Unit)? = null,
     onAttemptSelfEscalation: suspend () -> Result<String>,
-    onAttemptQuotaResetTamper: suspend () -> Result<String> = { Result.success("Chưa cấu hình kiểm thử server") }
+    onAttemptQuotaResetTamper: suspend () -> Result<String> = { Result.success("") }
 ) {
+    val context = LocalContext.current
     val summary: AccountAccessSummary = remember(user, tierConfig) { PermissionChecker.summarize(user) }
     val skipQuota = remember(user, tierConfig, dailyUsage) {
         PermissionChecker.quotaStatus(user, QuotaType.SKIP_SONG, tierConfig, dailyUsage)
@@ -106,7 +110,7 @@ fun RoleAccessDialog(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "Phân quyền & Hạn mức gói nghe",
+                    text = stringResource(R.string.role_access_title),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -121,7 +125,8 @@ fun RoleAccessDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = user?.displayName?.ifBlank { "Người dùng" } ?: "Khách (Guest)",
+                    text = user?.displayName?.ifBlank { stringResource(R.string.auth_default_user_name) }
+                        ?: stringResource(R.string.role_access_guest_user),
                     color = GrandSoniqTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
@@ -139,8 +144,8 @@ fun RoleAccessDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val tierLabel = when {
-                        summary.isPremiumExpired -> "Gói: Premium (Hết hạn → Free)"
-                        else -> "Gói: ${summary.effectiveTier.displayName}"
+                        summary.isPremiumExpired -> stringResource(R.string.role_access_tier_expired)
+                        else -> stringResource(R.string.role_access_tier_format, stringResource(summary.effectiveTier.displayNameRes))
                     }
                     AccessBadgeChip(
                         text = tierLabel,
@@ -149,14 +154,14 @@ fun RoleAccessDialog(
                     )
                     if (summary.adminRoles.isEmpty()) {
                         AccessBadgeChip(
-                            text = "Vai trò: Người nghe (Mặc định)",
+                            text = stringResource(R.string.role_access_default_role),
                             container = GrandSoniqElevated,
                             content = GrandSoniqTextMuted
                         )
                     } else {
                         summary.adminRoles.forEach { role ->
                             AccessBadgeChip(
-                                text = "Role: ${role.displayName}",
+                                text = stringResource(R.string.role_access_role_badge_format, stringResource(role.displayNameRes)),
                                 container = Color(0xFF283A21),
                                 content = GrandSoniqAccent
                             )
@@ -164,14 +169,18 @@ fun RoleAccessDialog(
                     }
                     summary.representedPublishers.forEach { pub ->
                         AccessBadgeChip(
-                            text = "Publisher: ${pub.name} (${pub.status.displayName})",
+                            text = stringResource(
+                                R.string.role_access_publisher_format,
+                                pub.name,
+                                stringResource(pub.status.displayNameRes)
+                            ),
                             container = if (pub.isActive) Color(0xFF1E3228) else GrandSoniqError.copy(alpha = 0.2f),
                             content = if (pub.isActive) GrandSoniqAccent else GrandSoniqError
                         )
                     }
                     if (summary.isLocked) {
                         AccessBadgeChip(
-                            text = "Bị khóa",
+                            text = stringResource(R.string.account_status_locked),
                             container = GrandSoniqError.copy(alpha = 0.22f),
                             content = GrandSoniqError
                         )
@@ -189,31 +198,50 @@ fun RoleAccessDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = if (tierConfig.isFromServer) {
-                                "Chính sách gói (tier_policies): Firebase Realtime (v${tierConfig.version})"
+                                stringResource(R.string.role_access_policy_server, tierConfig.version)
                             } else {
-                                "Chính sách gói (tier_policies): Cache / Mặc định"
+                                stringResource(R.string.role_access_policy_cache)
                             },
                             color = GrandSoniqAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Preview Free/Guest: ${tierConfig.freePreviewSeconds}s · Chất lượng Free: ${tierConfig.freeAllowedQualities.joinToString { it.label }}",
+                            text = stringResource(
+                                R.string.role_access_policy_preview,
+                                tierConfig.freePreviewSeconds,
+                                tierConfig.freeAllowedQualities.joinToString { context.getString(it.labelRes) }
+                            ),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp
+                        )
+                        val yesText = stringResource(R.string.common_yes)
+                        val noText = stringResource(R.string.common_no)
+                        Text(
+                            text = stringResource(
+                                R.string.role_access_policy_flags,
+                                if (tierConfig.freeCanUseMusicDna) yesText else noText,
+                                if (tierConfig.freeCanCreateLiveJam) yesText else noText
+                            ),
                             color = GrandSoniqTextMuted,
                             fontSize = 11.sp
                         )
                         Text(
-                            text = "Free Music DNA: ${if (tierConfig.freeCanUseMusicDna) "Có" else "Không"} · Tạo Live Jam Free: ${if (tierConfig.freeCanCreateLiveJam) "Có" else "Không"}",
-                            color = GrandSoniqTextMuted,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = "Skip hôm nay (${skipQuota.dateKey}): ${skipQuota.usedToday}/${skipQuota.dailyLimit?.toString() ?: "∞"}",
+                            text = stringResource(
+                                R.string.role_access_skip_today,
+                                skipQuota.dateKey,
+                                skipQuota.usedToday,
+                                skipQuota.dailyLimit?.toString() ?: "∞"
+                            ),
                             color = GrandSoniqTextPrimary,
                             fontSize = 12.sp
                         )
                         Text(
-                            text = "AI Playlist hôm nay: ${aiQuota.usedToday}/${aiQuota.dailyLimit ?: 0}",
+                            text = stringResource(
+                                R.string.role_access_ai_today,
+                                aiQuota.usedToday,
+                                aiQuota.dailyLimit ?: 0
+                            ),
                             color = GrandSoniqTextPrimary,
                             fontSize = 12.sp
                         )
@@ -222,11 +250,14 @@ fun RoleAccessDialog(
 
                 if (summary.isLocked) {
                     WarningCallout(
-                        text = "Tài khoản đang bị khóa${summary.lockReason.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}. Mọi thao tác bị từ chối."
+                        text = stringResource(
+                            R.string.role_access_locked_callout,
+                            summary.lockReason.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+                        )
                     )
                 } else if (summary.isPremiumExpired) {
                     WarningCallout(
-                        text = "Gói Premium đã hết hạn. Quyền nghe tự động hạ về Free (bị giới hạn Skip, chất lượng chuẩn, không tải Offline)."
+                        text = stringResource(R.string.role_access_expired_callout)
                     )
                 }
 
@@ -265,16 +296,16 @@ fun RoleAccessDialog(
                             val res = onTestSkip()
                             testResultBanner = when (res) {
                                 PermissionCheckResult.Allowed ->
-                                    true to "Skip hợp lệ! Đã ghi nhận lượt bỏ qua hôm nay."
+                                    true to context.getString(R.string.role_access_skip_allowed)
                                 is PermissionCheckResult.Denied ->
-                                    false to res.message
+                                    false to resolvePermissionDeniedMessage(context, res)
                             }
                         },
                         enabled = !isRunningRemoteCheck,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Thử Skip (-1)", fontSize = 11.sp, color = GrandSoniqTextPrimary)
+                        Text(stringResource(R.string.role_access_test_skip), fontSize = 11.sp, color = GrandSoniqTextPrimary)
                     }
                     OutlinedButton(
                         onClick = {
@@ -283,9 +314,9 @@ fun RoleAccessDialog(
                                 val res = onTestAiPlaylist()
                                 testResultBanner = when (res) {
                                     PermissionCheckResult.Allowed ->
-                                        true to "Tạo AI Playlist hợp lệ! Đã trừ 1 lượt hôm nay."
+                                        true to context.getString(R.string.role_access_ai_allowed)
                                     is PermissionCheckResult.Denied ->
-                                        false to res.message
+                                        false to resolvePermissionDeniedMessage(context, res)
                                 }
                                 isRunningRemoteCheck = false
                             }
@@ -294,14 +325,14 @@ fun RoleAccessDialog(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Thử AI Playlist (-1)", fontSize = 11.sp, color = GrandSoniqTextPrimary)
+                        Text(stringResource(R.string.role_access_test_ai), fontSize = 11.sp, color = GrandSoniqTextPrimary)
                     }
                 }
 
                 HorizontalDivider(color = GrandSoniqDivider)
 
                 Text(
-                    text = "Quyền theo Gói nghe (chạm để kiểm tra)",
+                    text = stringResource(R.string.role_access_tier_perms_title),
                     color = GrandSoniqAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -319,9 +350,12 @@ fun RoleAccessDialog(
                         onClick = {
                             testResultBanner = when (check) {
                                 PermissionCheckResult.Allowed ->
-                                    true to "Hợp lệ: ${permission.title}"
+                                    true to context.getString(
+                                        R.string.role_access_perm_allowed_format,
+                                        context.getString(permission.titleRes)
+                                    )
                                 is PermissionCheckResult.Denied ->
-                                    false to check.message
+                                    false to resolvePermissionDeniedMessage(context, check)
                             }
                         }
                     )
@@ -330,7 +364,7 @@ fun RoleAccessDialog(
                 HorizontalDivider(color = GrandSoniqDivider)
 
                 Text(
-                    text = "Quyền theo Vai trò quản trị (tách biệt gói nghe)",
+                    text = stringResource(R.string.role_access_admin_perms_title),
                     color = GrandSoniqAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -348,9 +382,12 @@ fun RoleAccessDialog(
                         onClick = {
                             testResultBanner = when (check) {
                                 PermissionCheckResult.Allowed ->
-                                    true to "Hợp lệ: ${permission.title}"
+                                    true to context.getString(
+                                        R.string.role_access_perm_allowed_format,
+                                        context.getString(permission.titleRes)
+                                    )
                                 is PermissionCheckResult.Denied ->
-                                    false to check.message
+                                    false to resolvePermissionDeniedMessage(context, check)
                             }
                         }
                     )
@@ -365,7 +402,7 @@ fun RoleAccessDialog(
                                 val res = onAttemptSelfEscalation()
                                 testResultBanner = res.fold(
                                     onSuccess = { msg -> true to msg },
-                                    onFailure = { err -> false to (err.localizedMessage ?: "Bị từ chối") }
+                                    onFailure = { err -> false to (err.localizedMessage ?: context.getString(R.string.role_access_rejected)) }
                                 )
                                 isRunningRemoteCheck = false
                             }
@@ -376,7 +413,7 @@ fun RoleAccessDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Test chặn tự gán Premium / Admin (Server)",
+                        text = stringResource(R.string.role_access_test_escalation),
                         color = GrandSoniqTextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -389,8 +426,10 @@ fun RoleAccessDialog(
                             coroutineScope.launch {
                                 val res = onAttemptQuotaResetTamper()
                                 testResultBanner = res.fold(
-                                    onSuccess = { msg -> true to msg },
-                                    onFailure = { err -> false to (err.localizedMessage ?: "Bị từ chối") }
+                                    onSuccess = { msg ->
+                                        true to msg.ifBlank { context.getString(R.string.role_access_server_test_unconfigured) }
+                                    },
+                                    onFailure = { err -> false to (err.localizedMessage ?: context.getString(R.string.role_access_rejected)) }
                                 )
                                 isRunningRemoteCheck = false
                             }
@@ -401,7 +440,7 @@ fun RoleAccessDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Test chặn vượt / reset hạn mức ngày (Server)",
+                        text = stringResource(R.string.role_access_test_quota_tamper),
                         color = GrandSoniqTextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -417,7 +456,7 @@ fun RoleAccessDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Mở Bảng điều khiển Quản trị",
+                            text = stringResource(R.string.role_access_open_governance),
                             color = GrandSoniqAccent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -438,7 +477,7 @@ fun RoleAccessDialog(
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("Đổi tài khoản demo", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(stringResource(R.string.role_access_switch_demo), fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         },
         dismissButton = {
@@ -448,11 +487,11 @@ fun RoleAccessDialog(
                         onSignOut()
                         onDismiss()
                     }) {
-                        Text("Đăng xuất", color = GrandSoniqError, fontSize = 13.sp)
+                        Text(stringResource(R.string.common_sign_out), color = GrandSoniqError, fontSize = 13.sp)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Đóng", color = GrandSoniqTextMuted, fontSize = 13.sp)
+                    Text(stringResource(R.string.common_close), color = GrandSoniqTextMuted, fontSize = 13.sp)
                 }
             }
         }
@@ -525,13 +564,13 @@ private fun PermissionCheckRow(
             modifier = Modifier.size(16.dp)
         )
         Text(
-            text = permission.title,
+            text = stringResource(permission.titleRes),
             color = if (allowed) GrandSoniqTextPrimary else GrandSoniqTextMuted,
             fontSize = 12.sp,
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = if (allowed) "Cho phép" else "Chặn",
+            text = stringResource(if (allowed) R.string.role_access_perm_allow else R.string.role_access_perm_deny),
             color = if (allowed) GrandSoniqAccent else GrandSoniqError,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold

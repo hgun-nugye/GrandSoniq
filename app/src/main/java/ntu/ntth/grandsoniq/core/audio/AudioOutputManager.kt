@@ -11,6 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +60,8 @@ sealed interface AudioOutputPickerLaunchResult {
  */
 @Singleton
 class AudioOutputManager @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
 
@@ -97,7 +100,12 @@ class AudioOutputManager @Inject constructor(
                 productName = info.productName?.toString().orEmpty()
             )
         }
-        _currentDevice.value = selectPreferredOutput(candidates)
+        _currentDevice.value = selectPreferredOutput(
+            candidates = candidates,
+            phoneLabel = appLocaleManager.getString(R.string.audio_output_phone),
+            bluetoothFallbackLabel = appLocaleManager.getString(R.string.audio_output_bluetooth),
+            wiredFallbackLabel = appLocaleManager.getString(R.string.audio_output_wired)
+        )
     }
 
     fun openSystemOutputPicker(launchContext: Context = context): AudioOutputPickerLaunchResult {
@@ -144,7 +152,9 @@ class AudioOutputManager @Inject constructor(
         return if (tryStartActivity(launchContext, btSettingsIntent)) {
             AudioOutputPickerLaunchResult.OpenedBluetoothSettings
         } else {
-            AudioOutputPickerLaunchResult.Failed("Không thể mở bộ chọn thiết bị âm thanh của hệ thống")
+            AudioOutputPickerLaunchResult.Failed(
+                appLocaleManager.getString(R.string.audio_output_picker_failed)
+            )
         }
     }
 
@@ -209,12 +219,17 @@ class AudioOutputManager @Inject constructor(
             return OutputCategory.OTHER
         }
 
-        fun selectPreferredOutput(candidates: List<OutputDeviceCandidate>): AudioOutputDeviceInfo {
+        fun selectPreferredOutput(
+            candidates: List<OutputDeviceCandidate>,
+            phoneLabel: String = AudioOutputDeviceInfo.DEFAULT_PHONE_LABEL,
+            bluetoothFallbackLabel: String = "Thiết bị Bluetooth",
+            wiredFallbackLabel: String = "Tai nghe có dây"
+        ): AudioOutputDeviceInfo {
             val bluetooth = candidates.firstOrNull { it.category == OutputCategory.BLUETOOTH }
             if (bluetooth != null) {
                 val label = bluetooth.productName.trim()
                     .takeIf { it.isNotBlank() && !it.equals(Build.MODEL, ignoreCase = true) }
-                    ?: "Thiết bị Bluetooth"
+                    ?: bluetoothFallbackLabel
                 return AudioOutputDeviceInfo(
                     label = label,
                     isExternal = true,
@@ -232,7 +247,7 @@ class AudioOutputManager @Inject constructor(
                 ) {
                     cleanName
                 } else {
-                    "Tai nghe có dây"
+                    wiredFallbackLabel
                 }
                 return AudioOutputDeviceInfo(
                     label = label,
@@ -242,7 +257,7 @@ class AudioOutputManager @Inject constructor(
             }
 
             return AudioOutputDeviceInfo(
-                label = AudioOutputDeviceInfo.DEFAULT_PHONE_LABEL,
+                label = phoneLabel,
                 isExternal = false,
                 isBluetooth = false
             )

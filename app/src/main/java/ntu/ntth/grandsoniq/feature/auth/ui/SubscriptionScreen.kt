@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -287,7 +288,8 @@ internal fun SubscriptionContent(
 @Composable
 private fun premiumPriceLabel(amount: Long?): String {
     if (amount == null || amount <= 0) return stringResource(R.string.premium_price)
-    val price = remember(amount) { NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount) }
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val price = remember(amount, locale) { NumberFormat.getIntegerInstance(locale).format(amount) }
     return stringResource(R.string.premium_price_vnd, price)
 }
 

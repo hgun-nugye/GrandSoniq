@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.BuildConfig
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -38,7 +40,8 @@ import kotlin.math.roundToInt
 @Singleton
 class CloudinaryImageUploader @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -63,7 +66,7 @@ class CloudinaryImageUploader @Inject constructor(
         try {
             if (!networkMonitor.currentStatus().isOnline) {
                 return@withContext Result.failure(
-                    IllegalStateException("Không có kết nối mạng. Vui lòng kiểm tra Internet rồi thử lại.")
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_offline))
                 )
             }
 
@@ -71,18 +74,18 @@ class CloudinaryImageUploader @Inject constructor(
             val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
             if (cloudName.isBlank() || uploadPreset.isBlank()) {
                 return@withContext Result.failure(
-                    IllegalStateException("Chưa cấu hình thông tin upload Cloudinary.")
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_not_configured))
                 )
             }
 
             val jpegBytes = prepareCompressedJpeg(imageUri)
                 ?: return@withContext Result.failure(
-                    IllegalArgumentException("Không thể đọc ảnh đã chọn. Vui lòng chọn ảnh khác.")
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_unreadable))
                 )
 
             if (jpegBytes.size > MAX_UPLOAD_BYTES) {
                 return@withContext Result.failure(
-                    IllegalArgumentException("Ảnh vượt quá dung lượng cho phép (tối đa 5MB).")
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_too_large))
                 )
             }
 
@@ -104,15 +107,23 @@ class CloudinaryImageUploader @Inject constructor(
                 .build()
 
             val (statusCode, responseBody) = executeRequest(request)
-            parseCloudinaryUploadResponse(statusCode, responseBody, uploadPreset)
+            parseCloudinaryUploadResponse(
+                statusCode = statusCode,
+                body = responseBody,
+                uploadPreset = uploadPreset,
+                invalidResponseMessage = appLocaleManager.getString(R.string.cloudinary_err_invalid_response),
+                presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
+                failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
+                failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, statusCode)
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
             val onlineNow = networkMonitor.currentStatus().isOnline
             val message = if (error is IOException || NetworkErrorMapper.isNetworkUnavailable(error)) {
-                NetworkErrorMapper.toFriendlyMessage(error, onlineNow)
+                NetworkErrorMapper.toFriendlyMessage(error, onlineNow, appLocaleManager)
             } else {
-                error.localizedMessage ?: "Không thể tải ảnh lên Cloudinary"
+                error.localizedMessage ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
             }
             Result.failure(IllegalStateException(message, error))
         }
@@ -260,7 +271,11 @@ class CloudinaryImageUploader @Inject constructor(
         internal fun parseCloudinaryUploadResponse(
             statusCode: Int,
             body: String,
-            uploadPreset: String = ""
+            uploadPreset: String = "",
+            invalidResponseMessage: String = "Phản hồi từ Cloudinary không chứa URL ảnh hợp lệ.",
+            presetMissingMessage: String = "Upload preset \"$uploadPreset\" chưa tồn tại hoặc chưa bật chế độ unsigned trên Cloudinary.",
+            failedReasonProvider: (String) -> String = { reason -> "Tải ảnh lên thất bại: $reason" },
+            failedCodeMessage: String = "Tải ảnh lên thất bại (mã lỗi $statusCode)."
         ): Result<String> {
             val json = runCatching {
                 JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
@@ -282,7 +297,7 @@ class CloudinaryImageUploader @Inject constructor(
                 return if (resolvedUrl.startsWith("https://")) {
                     Result.success(resolvedUrl)
                 } else {
-                    Result.failure(IllegalStateException("Phản hồi từ Cloudinary không chứa URL ảnh hợp lệ."))
+                    Result.failure(IllegalStateException(invalidResponseMessage))
                 }
             }
 
@@ -294,12 +309,9 @@ class CloudinaryImageUploader @Inject constructor(
                 .orEmpty()
 
             val friendlyMessage = when {
-                remoteMessage.contains("upload preset", ignoreCase = true) ->
-                    "Upload preset \"$uploadPreset\" chưa tồn tại hoặc chưa bật chế độ unsigned trên Cloudinary."
-                remoteMessage.isNotBlank() ->
-                    "Tải ảnh lên thất bại: $remoteMessage"
-                else ->
-                    "Tải ảnh lên thất bại (mã lỗi $statusCode)."
+                remoteMessage.contains("upload preset", ignoreCase = true) -> presetMissingMessage
+                remoteMessage.isNotBlank() -> failedReasonProvider(remoteMessage)
+                else -> failedCodeMessage
             }
             return Result.failure(IllegalStateException(friendlyMessage))
         }

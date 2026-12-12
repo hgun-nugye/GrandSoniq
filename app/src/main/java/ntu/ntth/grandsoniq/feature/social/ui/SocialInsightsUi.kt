@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LyricLine
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 
@@ -42,6 +44,7 @@ internal fun MusicDnaCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val weekLabel = dna.weekKey.ifBlank { stringResource(R.string.social_this_week) }
 
     Column(
         modifier = modifier
@@ -58,44 +61,52 @@ internal fun MusicDnaCard(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("MUSIC DNA • ${dna.weekKey}", color = NeonAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("Tổng kết gu nhạc tuần này", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_dna_card_header, weekLabel), color = NeonAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_dna_card_title), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = {
                     val shareText = buildString {
-                        appendLine("🧬 Music DNA tuần ${dna.weekKey} trên GrandSoniq:")
-                        appendLine("• Nghệ sĩ nghe nhiều: ${dna.topArtists.joinToString().ifBlank { "Đang cập nhật" }}")
-                        appendLine("• Khung giờ vàng: ${dna.peakHourLabel}")
-                        appendLine("• Hợp gu cộng đồng: ${dna.friendCompatibilityPercent}%")
+                        appendLine(context.getString(R.string.social_dna_share_title, weekLabel))
+                        appendLine(
+                            context.getString(
+                                R.string.social_dna_share_top_artists,
+                                dna.topArtists.joinToString().ifBlank { context.getString(R.string.social_dna_updating) }
+                            )
+                        )
+                        appendLine(context.getString(R.string.social_dna_share_peak_hour, dna.peakHourLabel))
+                        appendLine(context.getString(R.string.social_dna_share_compat, dna.friendCompatibilityPercent))
                     }
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
-                    context.startActivity(Intent.createChooser(intent, "Chia sẻ Music DNA"))
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.social_dna_share_chooser)))
                 },
                 border = BorderStroke(1.dp, NeonAccent),
                 shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                Text("Chia sẻ", color = NeonAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_share), color = NeonAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DnaStatBox("Khung giờ vàng", dna.peakHourLabel, Modifier.weight(1f))
-            DnaStatBox("Hợp gu bạn bè", "${dna.friendCompatibilityPercent}%", Modifier.weight(1f))
-            DnaStatBox("Lượt nghe chuẩn", "${dna.totalValidPlays} bài", Modifier.weight(1f))
+            DnaStatBox(stringResource(R.string.social_dna_stat_peak), dna.peakHourLabel, Modifier.weight(1f))
+            DnaStatBox(stringResource(R.string.social_dna_stat_compat), "${dna.friendCompatibilityPercent}%", Modifier.weight(1f))
+            DnaStatBox(stringResource(R.string.social_dna_stat_plays), stringResource(R.string.social_dna_stat_plays_value, dna.totalValidPlays), Modifier.weight(1f))
         }
 
         Text(
-            text = "Top nghệ sĩ: ${dna.topArtists.joinToString(" • ").ifBlank { "Nghe thêm bài (>=30s) để mở khóa" }}",
+            text = stringResource(
+                R.string.social_dna_top_artists_line,
+                dna.topArtists.joinToString(" • ").ifBlank { stringResource(R.string.social_dna_unlock_hint) }
+            ),
             color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium
         )
         if (dna.topGenres.isNotEmpty()) {
             Text(
-                text = "Thể loại nổi bật: ${dna.topGenres.joinToString(" • ")}",
+                text = stringResource(R.string.social_dna_top_genres_line, dna.topGenres.joinToString(" • ")),
                 color = TextSub, fontSize = 12.sp
             )
         }
@@ -134,8 +145,8 @@ internal fun LyricCardCreatorSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Tạo Lyric Card (9:16)", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Chọn từ 1 đến 4 dòng lời yêu thích (${selectedIndices.size}/4)", color = TextSub, fontSize = 12.sp)
+            Text(stringResource(R.string.social_lyric_card_title), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.social_lyric_card_hint, selectedIndices.size), color = TextSub, fontSize = 12.sp)
 
             // Khung xem trước tỷ lệ 9:16 phối màu theo bìa album
             Box(
@@ -161,7 +172,7 @@ internal fun LyricCardCreatorSheet(
                     val chosenText = selectedIndices.sorted()
                         .mapNotNull { allLyricLines.getOrNull(it) }
                         .joinToString("\n")
-                        .ifBlank { "Chọn lời bài hát bên dưới..." }
+                        .ifBlank { stringResource(R.string.social_lyric_card_placeholder) }
 
                     Text(
                         text = "“$chosenText”",
@@ -215,19 +226,25 @@ internal fun LyricCardCreatorSheet(
                         .mapNotNull { allLyricLines.getOrNull(it) }
                         .joinToString("\n")
                     val deepLink = "grandsoniq://track/$songId"
-                    val sharePayload = "“$chosenText”\n— $songTitle ($artistName)\nNghe ngay tại: $deepLink"
+                    val sharePayload = context.getString(
+                        R.string.social_lyric_card_share_payload,
+                        chosenText,
+                        songTitle,
+                        artistName,
+                        deepLink
+                    )
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, sharePayload)
                     }
-                    context.startActivity(Intent.createChooser(intent, "Chia sẻ Lyric Card"))
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.social_lyric_card_chooser)))
                 },
                 enabled = selectedIndices.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NeonAccent, contentColor = BgDark),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Chia sẻ thẻ lời bài hát", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_lyric_card_share_btn), fontWeight = FontWeight.Bold)
             }
         }
     }

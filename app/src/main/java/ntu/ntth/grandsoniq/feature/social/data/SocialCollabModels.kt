@@ -1,8 +1,20 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
-internal enum class CollaboratorRole(val label: String) {
-    OWNER("Chủ"),
-    EDITOR("Cộng tác viên");
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
+
+internal class LocalizedSocialException(
+    @param:StringRes val messageRes: Int,
+    val formatArgs: List<Any> = emptyList(),
+    fallbackMessage: String
+) : IllegalStateException(fallbackMessage)
+
+internal enum class CollaboratorRole(
+    val label: String,
+    @param:StringRes val labelRes: Int
+) {
+    OWNER("Chủ", R.string.social_collab_role_owner),
+    EDITOR("Cộng tác viên", R.string.social_collab_role_editor);
 
     companion object {
         fun fromRaw(value: String?): CollaboratorRole = when (value?.trim()?.lowercase()) {

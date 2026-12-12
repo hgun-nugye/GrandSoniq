@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,7 +56,8 @@ interface MediaPlaybackBridge {
 @Singleton
 class Media3PlaybackBridge @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val audioEngineHost: AudioEngineHost
+    private val audioEngineHost: AudioEngineHost,
+    private val appLocaleManager: AppLocaleManager
 ) : MediaPlaybackBridge {
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -119,7 +122,7 @@ class Media3PlaybackBridge @Inject constructor(
             stopPositionPolling()
             audioEngineHost.cancelCrossfade()
             listener?.onPlaybackError(
-                "Không thể phát bài hát (${error.errorCodeName}). Kiểm tra kết nối mạng hoặc đường dẫn âm thanh."
+                appLocaleManager.getString(R.string.player_err_play_code, error.errorCodeName)
             )
         }
     }
@@ -273,7 +276,7 @@ class Media3PlaybackBridge @Inject constructor(
                         controllerFuture = null
                         pendingAction = null
                         listener?.onPlaybackError(
-                            err.localizedMessage ?: "Không thể khởi tạo trình phát Media3"
+                            err.localizedMessage ?: appLocaleManager.getString(R.string.player_err_init_media3)
                         )
                     }
             },

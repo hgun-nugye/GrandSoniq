@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -36,7 +38,8 @@ internal data class DiscoverList<T>(
 internal class DiscoverViewModel @Inject constructor(
     private val repository: DiscoverRepository,
     private val networkMonitor: NetworkMonitor,
-    private val offlineRepository: OfflineRepository
+    private val offlineRepository: OfflineRepository,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
     private var genreLoad: Job? = null
 
@@ -194,7 +197,7 @@ internal class DiscoverViewModel @Inject constructor(
                         items = emptyList(),
                         isLoading = false,
                         hasError = true,
-                        errorMessage = NetworkErrorMapper.OFFLINE_ERROR_MESSAGE,
+                        errorMessage = appLocaleManager.getString(R.string.error_network_offline),
                         isOfflineError = true
                     )
                 }
@@ -218,7 +221,7 @@ internal class DiscoverViewModel @Inject constructor(
                             items = emptyList(),
                             isLoading = false,
                             hasError = true,
-                            errorMessage = NetworkErrorMapper.toFriendlyMessage(error, onlineAfter),
+                            errorMessage = NetworkErrorMapper.toFriendlyMessage(error, onlineAfter, appLocaleManager),
                             isOfflineError = isOfflineErr
                         )
                     )

@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -49,6 +51,7 @@ internal class OnboardingViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val emailApi: EmailVerificationApi,
     private val networkMonitor: NetworkMonitor,
+    private val appLocaleManager: AppLocaleManager,
     @ApplicationContext context: Context
 ) : ViewModel() {
     private val _access = MutableStateFlow<AccountAccess>(AccountAccess.Checking)
@@ -259,7 +262,7 @@ internal class OnboardingViewModel @Inject constructor(
         runAction(uid, OnboardingRequest.Sending) {
             val result = emailApi.sendCode(uid)
             startCountdown(uid, result.optInt("resendAfterSeconds", 60).coerceIn(1, 3_600))
-            _state.update { it.copy(notice = "Đã gửi mã. Kiểm tra hộp thư đến hoặc thư rác.") }
+            _state.update { it.copy(notice = appLocaleManager.getString(R.string.onboarding_code_sent)) }
         }
     }
 
@@ -267,7 +270,7 @@ internal class OnboardingViewModel @Inject constructor(
         if (!isAtStep(uid, AccountStep.EmailCode) || !code.matches(Regex("[0-9]{6}"))) return
         runAction(uid, OnboardingRequest.Verifying) {
             emailApi.verifyCode(uid, code)
-            _state.update { it.copy(notice = "Đã nhận kết quả. Đang kiểm tra trạng thái xác nhận…") }
+            _state.update { it.copy(notice = appLocaleManager.getString(R.string.onboarding_code_verifying_status)) }
             refreshProfile(uid, AccountStep.EmailCode)
         }
     }
@@ -335,9 +338,9 @@ internal class OnboardingViewModel @Inject constructor(
                         }
                     } else {
                         val message = when (error) {
-                            is FirebaseAuthInvalidUserException -> "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."
-                            is IOException, is FirebaseNetworkException -> "Không kết nối được. Hãy thử lại."
-                            else -> "Không hoàn tất được yêu cầu. Hãy thử lại."
+                            is FirebaseAuthInvalidUserException -> appLocaleManager.getString(R.string.onboarding_err_session_expired)
+                            is IOException, is FirebaseNetworkException -> appLocaleManager.getString(R.string.onboarding_err_network)
+                            else -> appLocaleManager.getString(R.string.onboarding_err_generic)
                         }
                         _state.update { it.copy(error = message) }
                     }
@@ -405,7 +408,7 @@ internal class OnboardingViewModel @Inject constructor(
         ) {
             applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), profile)
         } else {
-            _state.update { it.copy(error = "Chưa đồng bộ được tiến độ. Hãy thử lại.") }
+            _state.update { it.copy(error = appLocaleManager.getString(R.string.onboarding_err_sync)) }
         }
     }
 
@@ -446,18 +449,18 @@ internal class OnboardingViewModel @Inject constructor(
         onboardingIsComplete() || get("profileDetailsCompleted") == true || onboardingProgress.getBoolean(id, false)
 
     private fun emailError(error: EmailVerificationFailure): String = when (error.code) {
-        "INVALID_FORMAT" -> "Mã xác nhận phải gồm đúng 6 chữ số."
+        "INVALID_FORMAT" -> appLocaleManager.getString(R.string.onboarding_err_code_format)
         "INVALID_CODE" -> when (val left = error.attemptsLeft) {
-            null -> "Mã xác nhận không đúng."
-            0 -> "Mã không đúng. Hãy yêu cầu mã mới."
-            else -> "Mã không đúng. Bạn còn $left lần thử."
+            null -> appLocaleManager.getString(R.string.onboarding_err_code_invalid)
+            0 -> appLocaleManager.getString(R.string.onboarding_err_code_invalid_exhausted)
+            else -> appLocaleManager.getString(R.string.onboarding_err_code_invalid_attempts, left)
         }
-        "CODE_NOT_FOUND", "CODE_EXPIRED" -> "Mã chưa có hoặc đã hết hạn. Hãy yêu cầu mã mới."
-        "TOO_MANY_ATTEMPTS" -> "Bạn đã nhập sai quá nhiều lần. Hãy yêu cầu mã mới."
-        "RATE_LIMITED" -> "Bạn vừa yêu cầu gửi mã. Hãy chờ trước khi thử lại."
-        "UNAUTHENTICATED" -> "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại bằng tài khoản có email."
-        "EMAIL_SEND_FAILED" -> "Chưa gửi được email xác nhận. Hãy thử lại."
-        else -> "Hệ thống đang gặp sự cố. Hãy thử lại sau."
+        "CODE_NOT_FOUND", "CODE_EXPIRED" -> appLocaleManager.getString(R.string.onboarding_err_code_expired)
+        "TOO_MANY_ATTEMPTS" -> appLocaleManager.getString(R.string.onboarding_err_too_many_attempts)
+        "RATE_LIMITED" -> appLocaleManager.getString(R.string.onboarding_err_rate_limited)
+        "UNAUTHENTICATED" -> appLocaleManager.getString(R.string.onboarding_err_unauthenticated)
+        "EMAIL_SEND_FAILED" -> appLocaleManager.getString(R.string.onboarding_err_email_send_failed)
+        else -> appLocaleManager.getString(R.string.onboarding_err_server)
     }
 
     override fun onCleared() {

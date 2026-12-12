@@ -1,7 +1,10 @@
 package ntu.ntth.grandsoniq.feature.social.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.social.data.LocalizedSocialException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +28,7 @@ internal class SocialViewModel : ViewModel() {
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
 
-    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = "Tuần này"))
+    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
     val weeklyDna: StateFlow<WeeklyMusicDna> = _weeklyDna.asStateFlow()
 
     init {
@@ -87,14 +90,22 @@ internal class SocialViewModel : ViewModel() {
     }
 
     // --- HÀM MỞ & ĐÓNG BLEND ---
-    fun openBlendWith(friend: FriendProfile) {
+    fun openBlendWith(friend: FriendProfile, context: Context? = null) {
         _blendTargetFriend.value = friend
         _blendSession.value = null
         _blendError.value = null
         viewModelScope.launch {
             collabRepository.getOrCreateDailyBlend(friend)
                 .onSuccess { _blendSession.value = it }
-                .onFailure { _blendError.value = it.message ?: "Không thể tạo Blend lúc này" }
+                .onFailure { error ->
+                    _blendError.value = when {
+                        context != null && error is LocalizedSocialException ->
+                            context.getString(error.messageRes, *error.formatArgs.toTypedArray())
+                        else -> error.message
+                            ?: context?.getString(R.string.social_err_blend_failed)
+                            ?: "Không thể tạo Blend lúc này"
+                    }
+                }
         }
     }
 

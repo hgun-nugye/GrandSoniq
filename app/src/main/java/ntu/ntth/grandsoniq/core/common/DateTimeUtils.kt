@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.core.common
 
+import android.content.Context
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -42,6 +45,15 @@ object DateTimeUtils {
         else -> count.toString()
     }
 
+    fun formatFollowerCount(context: Context, count: Long): String {
+        val isEnglish = context.resources.configuration.locales[0].language == "en"
+        return when {
+            count >= 1_000_000L -> String.format(Locale.US, if (isEnglish) "%.1fM" else "%.1f Tr", count / 1_000_000f)
+            count >= 1_000L -> String.format(Locale.US, if (isEnglish) "%.1fK" else "%.1f N", count / 1_000f)
+            else -> count.toString()
+        }
+    }
+
     fun formatRelativeTime(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (epochMs <= 0L) return ""
         val diffMs = max(0L, nowMs - epochMs)
@@ -52,6 +64,40 @@ object DateTimeUtils {
             minutes < 60L -> "$minutes phút trước"
             hours < 24L -> "$hours giờ trước"
             else -> SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(epochMs))
+        }
+    }
+
+    fun formatRelativeTime(
+        context: Context,
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        if (epochMs <= 0L) return ""
+        val diffMs = max(0L, nowMs - epochMs)
+        val minutes = diffMs / 60_000L
+        val hours = diffMs / 3_600_000L
+        return when {
+            minutes < 1L -> context.getString(R.string.time_just_now)
+            minutes < 60L -> context.getString(R.string.time_minutes_ago, minutes)
+            hours < 24L -> context.getString(R.string.time_hours_ago, hours)
+            else -> SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(epochMs))
+        }
+    }
+
+    fun formatRelativeTime(
+        localeManager: AppLocaleManager,
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        if (epochMs <= 0L) return ""
+        val diffMs = max(0L, nowMs - epochMs)
+        val minutes = diffMs / 60_000L
+        val hours = diffMs / 3_600_000L
+        return when {
+            minutes < 1L -> localeManager.getString(R.string.time_just_now)
+            minutes < 60L -> localeManager.getString(R.string.time_minutes_ago, minutes)
+            hours < 24L -> localeManager.getString(R.string.time_hours_ago, hours)
+            else -> SimpleDateFormat("dd/MM", localeManager.currentLanguageValue().locale).format(Date(epochMs))
         }
     }
 }

@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
@@ -26,7 +28,8 @@ class AlbumDetailViewModel @Inject constructor(
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
-    private val offlineMusic: OfflineMusicRepository
+    private val offlineMusic: OfflineMusicRepository,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val albumId: String = savedStateHandle.get<String>("albumId").orEmpty()
@@ -77,7 +80,7 @@ class AlbumDetailViewModel @Inject constructor(
                         current.copy(
                             isLoading = false,
                             errorMessage = if (current.album.id.isBlank() && current.songs.isEmpty()) {
-                                err.localizedMessage ?: "Không thể tải album từ Firestore"
+                                err.localizedMessage ?: appLocaleManager.getString(R.string.album_load_failed)
                             } else {
                                 null
                             }
@@ -117,12 +120,21 @@ class AlbumDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isSaved = saved,
-                            feedbackMessage = if (saved) "Đã lưu album vào thư viện" else "Đã bỏ lưu album"
+                            feedbackMessage = if (saved) {
+                                appLocaleManager.getString(R.string.album_saved_msg)
+                            } else {
+                                appLocaleManager.getString(R.string.album_unsaved_msg)
+                            }
                         )
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Lỗi lưu album") }
+                    _uiState.update {
+                        it.copy(
+                            feedbackMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.album_save_err)
+                        )
+                    }
                 }
         }
     }
@@ -143,16 +155,22 @@ class AlbumDetailViewModel @Inject constructor(
             }
             if (legacyToRemove.size == unique.size && unique.isNotEmpty()) {
                 offlineMusic.toggle(legacyToRemove)
-                _uiState.update { it.copy(feedbackMessage = "Đã xóa bản tải xuống") }
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.download_removed_msg))
+                }
                 return@launch
             }
             when (val outcome = offlineRepository.toggleDownloads(unique)) {
                 is BatchDownloadOutcome.PremiumRequired -> onPremiumRequired()
                 BatchDownloadOutcome.Removed -> {
                     if (legacyToRemove.isNotEmpty()) offlineMusic.toggle(legacyToRemove)
-                    _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                    _uiState.update {
+                        it.copy(feedbackMessage = outcome.feedbackMessage(appLocaleManager))
+                    }
                 }
-                else -> _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                else -> _uiState.update {
+                    it.copy(feedbackMessage = outcome.feedbackMessage(appLocaleManager))
+                }
             }
         }
     }
@@ -166,7 +184,11 @@ class AlbumDetailViewModel @Inject constructor(
                         val next = if (nowFav) state.favoriteSongIds + song.id else state.favoriteSongIds - song.id
                         state.copy(
                             favoriteSongIds = next,
-                            feedbackMessage = if (nowFav) "Đã thêm vào Yêu thích" else "Đã bỏ khỏi Yêu thích"
+                            feedbackMessage = if (nowFav) {
+                                appLocaleManager.getString(R.string.song_favorite_added)
+                            } else {
+                                appLocaleManager.getString(R.string.song_favorite_removed)
+                            }
                         )
                     }
                 }

@@ -27,11 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.auth.StringResArg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
@@ -65,25 +69,28 @@ fun PermissionDeniedDialog(
 
     val primaryAction: Pair<String, () -> Unit>? = when (denial.reason) {
         PermissionDenialReason.UNAUTHENTICATED_GUEST,
-        PermissionDenialReason.PREVIEW_LIMIT_REACHED -> "Đăng nhập ngay" to {
+        PermissionDenialReason.PREVIEW_LIMIT_REACHED -> stringResource(R.string.permission_action_login_now) to {
             onDismiss()
             onOpenAuth()
         }
         PermissionDenialReason.PREMIUM_REQUIRED,
-        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> "Nâng cấp Premium" to {
+        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> stringResource(R.string.permission_action_upgrade_premium) to {
             onDismiss()
             onOpenPremium()
         }
-        PermissionDenialReason.PREMIUM_EXPIRED -> "Gia hạn Premium" to {
+        PermissionDenialReason.PREMIUM_EXPIRED -> stringResource(R.string.permission_action_renew_premium) to {
             onDismiss()
             onOpenPremium()
         }
-        PermissionDenialReason.ACCOUNT_LOCKED -> "Đổi tài khoản" to {
+        PermissionDenialReason.ACCOUNT_LOCKED -> stringResource(R.string.permission_action_switch_account) to {
             onDismiss()
             onOpenAuth()
         }
         PermissionDenialReason.INSUFFICIENT_ROLE -> null
     }
+    val context = LocalContext.current
+    val resolvedTitle = stringResource(denial.titleRes)
+    val resolvedMessage = resolvePermissionDeniedMessage(context, denial)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -113,7 +120,7 @@ fun PermissionDeniedDialog(
                     )
                 }
                 Text(
-                    text = denial.title,
+                    text = resolvedTitle,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -122,13 +129,13 @@ fun PermissionDeniedDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = denial.message,
+                    text = resolvedMessage,
                     color = GrandSoniqTextPrimary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
                 denial.quotaStatus?.let { quota ->
-                    val limitText = quota.dailyLimit?.toString() ?: "Không giới hạn"
+                    val limitText = quota.dailyLimit?.toString() ?: stringResource(R.string.permission_quota_unlimited)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -137,7 +144,13 @@ fun PermissionDeniedDialog(
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = "Hạn mức ${quota.type.displayName} (${quota.dateKey}): đã dùng ${quota.usedToday}/$limitText lượt",
+                            text = stringResource(
+                                R.string.permission_quota_usage_format,
+                                stringResource(quota.type.displayNameRes),
+                                quota.dateKey,
+                                quota.usedToday,
+                                limitText
+                            ),
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -166,16 +179,34 @@ fun PermissionDeniedDialog(
                         contentColor = GrandSoniqOnAccent
                     )
                 ) {
-                    Text("Đã hiểu", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.common_understood), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         },
         dismissButton = {
             if (primaryAction != null) {
                 TextButton(onClick = onDismiss) {
-                    Text("Đóng", color = GrandSoniqTextMuted, fontSize = 13.sp)
+                    Text(stringResource(R.string.common_close), color = GrandSoniqTextMuted, fontSize = 13.sp)
                 }
             }
         }
     )
+}
+
+fun resolvePermissionDeniedMessage(
+    context: android.content.Context,
+    denied: PermissionCheckResult.Denied
+): String {
+    val resId = denied.messageRes ?: return denied.message
+    if (denied.messageArgs.isEmpty()) return context.getString(resId)
+    val args = denied.messageArgs.map { arg ->
+        when (arg) {
+            is StringResArg -> {
+                val str = context.getString(arg.resId)
+                if (arg.lowercase) str.lowercase() else str
+            }
+            else -> arg
+        }
+    }.toTypedArray()
+    return context.getString(resId, *args)
 }

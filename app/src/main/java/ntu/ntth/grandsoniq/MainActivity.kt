@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -9,21 +10,28 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import android.app.SearchManager
 import android.provider.MediaStore
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
@@ -75,6 +83,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var notificationManager: GrandSoniqNotificationManager
 
+    @Inject
+    lateinit var appLocaleManager: AppLocaleManager
+
     private var paymentReturnRequest by mutableStateOf<Long?>(null)
     private var openPlayerTrigger by mutableIntStateOf(0)
     private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
@@ -83,6 +94,10 @@ class MainActivity : ComponentActivity() {
     private var shareDeepLinkSeq = 0L
     private var pushNavigationRequest by mutableStateOf<PushNavigationRequest?>(null)
     private var pushRequestSeq = 0L
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleManager.wrapBaseContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,6 +113,10 @@ class MainActivity : ComponentActivity() {
         val home by lazy { ViewModelProvider(this)[HomeViewModel::class.java] }
         val discover by lazy { ViewModelProvider(this)[DiscoverViewModel::class.java] }
         setContent {
+            val currentLanguage by appLocaleManager.currentLanguage.collectAsStateWithLifecycle()
+            val localizedContext = remember(currentLanguage, this@MainActivity) {
+                appLocaleManager.localizedContext(this@MainActivity)
+            }
             var showSplash by rememberSaveable {
                 mutableStateOf(
                     savedInstanceState == null &&
@@ -107,34 +126,40 @@ class MainActivity : ComponentActivity() {
                         pushNavigationRequest == null
                 )
             }
-            GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AccountGate { uid ->
-                        key(uid) {
-                            GrandSoniqNavHost(
-                                home = home,
-                                discover = { discover },
-                                playbackController = playbackController,
-                                accountUid = uid,
-                                openPlayerTrigger = openPlayerTrigger,
-                                widgetNavigationRequest = widgetNavigationRequest,
-                                shareDeepLinkRequest = shareDeepLinkRequest,
-                                pushNavigationRequest = pushNavigationRequest,
-                                fcmTokenManager = fcmTokenManager,
-                                notificationManager = notificationManager,
-                                paymentReturnRequest = paymentReturnRequest,
-                                restorePendingPayment = restorePendingPayment,
-                                onPaymentReturnHandled = { request ->
-                                    if (paymentReturnRequest == request) paymentReturnRequest = null
-                                },
-                                pendingPaymentOrigin = { payments.pendingOrder(it)?.origin }
-                            )
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration,
+                LocalResources provides localizedContext.resources
+            ) {
+                GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AccountGate { uid ->
+                            key(uid) {
+                                GrandSoniqNavHost(
+                                    home = home,
+                                    discover = { discover },
+                                    playbackController = playbackController,
+                                    accountUid = uid,
+                                    openPlayerTrigger = openPlayerTrigger,
+                                    widgetNavigationRequest = widgetNavigationRequest,
+                                    shareDeepLinkRequest = shareDeepLinkRequest,
+                                    pushNavigationRequest = pushNavigationRequest,
+                                    fcmTokenManager = fcmTokenManager,
+                                    notificationManager = notificationManager,
+                                    paymentReturnRequest = paymentReturnRequest,
+                                    restorePendingPayment = restorePendingPayment,
+                                    onPaymentReturnHandled = { request ->
+                                        if (paymentReturnRequest == request) paymentReturnRequest = null
+                                    },
+                                    pendingPaymentOrigin = { payments.pendingOrder(it)?.origin }
+                                )
+                            }
                         }
+                        GrandSoniqSplashOverlay(
+                            visible = showSplash,
+                            onFinished = { showSplash = false }
+                        )
                     }
-                    GrandSoniqSplashOverlay(
-                        visible = showSplash,
-                        onFinished = { showSplash = false }
-                    )
                 }
             }
         }

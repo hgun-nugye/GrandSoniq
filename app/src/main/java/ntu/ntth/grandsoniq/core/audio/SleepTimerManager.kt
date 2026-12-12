@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.audio
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,13 +17,17 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class SleepTimerPreset(val label: String, val minutes: Int?) {
-    FIFTEEN_MINUTES("15 phút", 15),
-    THIRTY_MINUTES("30 phút", 30),
-    FORTY_FIVE_MINUTES("45 phút", 45),
-    SIXTY_MINUTES("60 phút", 60),
-    END_OF_SONG("Hết bài hát này", null),
-    OFF("Tắt hẹn giờ", null)
+enum class SleepTimerPreset(
+    val label: String,
+    val minutes: Int?,
+    @param:StringRes val labelRes: Int
+) {
+    FIFTEEN_MINUTES("15 phút", 15, R.string.sleep_timer_15m),
+    THIRTY_MINUTES("30 phút", 30, R.string.sleep_timer_30m),
+    FORTY_FIVE_MINUTES("45 phút", 45, R.string.sleep_timer_45m),
+    SIXTY_MINUTES("60 phút", 60, R.string.sleep_timer_60m),
+    END_OF_SONG("Hết bài hát này", null, R.string.sleep_timer_end_of_song),
+    OFF("Tắt hẹn giờ", null, R.string.sleep_timer_off)
 }
 
 data class SleepTimerState(

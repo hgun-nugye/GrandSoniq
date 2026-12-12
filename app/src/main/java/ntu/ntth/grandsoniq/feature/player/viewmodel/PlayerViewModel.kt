@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.core.audio.AudioOutputDeviceInfo
 import ntu.ntth.grandsoniq.core.audio.AudioOutputManager
@@ -40,6 +41,7 @@ import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -70,7 +72,8 @@ class PlayerViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val accessControlManager: AccessControlManager,
     private val audioEngineHost: AudioEngineHost,
-    private val audioOutputManager: AudioOutputManager
+    private val audioOutputManager: AudioOutputManager,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val musicDnaRepository = MusicDnaRepository()
@@ -331,7 +334,7 @@ class PlayerViewModel @Inject constructor(
                         "isPrivateListening" to false,
                         "currentSongId" to song.id,
                         "currentSongTitle" to song.title,
-                        "currentSongArtist" to song.artistName.ifBlank { "Nghệ sĩ" }
+                        "currentSongArtist" to song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) }
                     )
                 } else {
                     mapOf(
@@ -352,7 +355,7 @@ class PlayerViewModel @Inject constructor(
                     lastRecordedPlayKey = playKey
                     musicDnaRepository.recordValidPlayIfEligible(
                         songId = song.id,
-                        artistName = song.artistName.ifBlank { "Nghệ sĩ" },
+                        artistName = song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) },
                         genre = "V-Pop",
                         actualPlayedMs = snap.currentPositionMs
                     )
@@ -418,13 +421,18 @@ class PlayerViewModel @Inject constructor(
         val currentSong = uiState.value.currentSong
         if (currentSong != null && quality !in currentSong.availableAudioQualities()) {
             _events.tryEmit(
-                PlayerUiEvent.ShowMessage("Bài hát này chưa có nguồn phát ${quality.label}")
+                PlayerUiEvent.ShowMessage(
+                    appLocaleManager.getString(
+                        R.string.player_quality_unavailable,
+                        appLocaleManager.getString(quality.labelRes)
+                    )
+                )
             )
             return
         }
         val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
             return
         }
         playbackController.setAudioQuality(quality)
@@ -434,11 +442,22 @@ class PlayerViewModel @Inject constructor(
         val resolvedQuality = currentSong?.resolveEffectiveQuality(quality, uiState.value.dataSaverEnabled)
             ?: AudioQuality.effectiveStreamQuality(quality, uiState.value.dataSaverEnabled)
         val suffix = if (uiState.value.dataSaverEnabled && quality != AudioQuality.NORMAL) {
-            " (Tiết kiệm dữ liệu đang giới hạn ${resolvedQuality.label})"
+            appLocaleManager.getString(
+                R.string.player_data_saver_limit_suffix,
+                appLocaleManager.getString(resolvedQuality.labelRes)
+            )
         } else {
             ""
         }
-        _events.tryEmit(PlayerUiEvent.ShowMessage("Chất lượng âm thanh: ${quality.label}$suffix"))
+        _events.tryEmit(
+            PlayerUiEvent.ShowMessage(
+                appLocaleManager.getString(
+                    R.string.player_quality_changed,
+                    appLocaleManager.getString(quality.labelRes),
+                    suffix
+                )
+            )
+        )
     }
 
     fun selectSleepTimerPreset(preset: SleepTimerPreset) {
@@ -456,9 +475,12 @@ class PlayerViewModel @Inject constructor(
             settingsRepository.updatePlayerPreferences { it.copy(sleepTimerEndMs = persistedEndMs) }
         }
         val message = when (preset) {
-            SleepTimerPreset.OFF -> "Đã tắt hẹn giờ tắt nhạc"
-            SleepTimerPreset.END_OF_SONG -> "Sẽ dừng phát sau khi hết bài hiện tại"
-            else -> "Đã hẹn giờ tắt nhạc sau ${preset.label}"
+            SleepTimerPreset.OFF -> appLocaleManager.getString(R.string.player_timer_off_msg)
+            SleepTimerPreset.END_OF_SONG -> appLocaleManager.getString(R.string.player_timer_end_of_song_msg)
+            else -> appLocaleManager.getString(
+                R.string.player_timer_set_msg,
+                appLocaleManager.getString(preset.labelRes)
+            )
         }
         _events.tryEmit(PlayerUiEvent.ShowMessage(message))
     }
@@ -532,7 +554,7 @@ class PlayerViewModel @Inject constructor(
     fun toggleFavorite(targetSong: Song? = null) {
         val permission = accessControlManager.check(AppPermission.MANAGE_PERSONAL_LIBRARY, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
             return
         }
         val song = targetSong ?: uiState.value.currentSong ?: return
@@ -546,9 +568,9 @@ class PlayerViewModel @Inject constructor(
                 .onSuccess { confirmed ->
                     localFavoriteOverrides.update { it - song.id }
                     val msg = if (confirmed) {
-                        "Đã thêm \"${song.title}\" vào Yêu thích"
+                        appLocaleManager.getString(R.string.player_fav_added, song.title)
                     } else {
-                        "Đã xóa \"${song.title}\" khỏi Yêu thích"
+                        appLocaleManager.getString(R.string.player_fav_removed, song.title)
                     }
                     _events.tryEmit(PlayerUiEvent.ShowMessage(msg))
                 }
@@ -556,8 +578,9 @@ class PlayerViewModel @Inject constructor(
                     // Giữ trải nghiệm mượt nếu thiết bị offline / chưa mở quyền ghi Firestore, vẫn báo nhẹ cho user
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            if (optimisticNext) "Đã đánh dấu yêu thích trên thiết bị"
-                            else "Đã bỏ yêu thích trên thiết bị"
+                            appLocaleManager.getString(
+                                if (optimisticNext) R.string.player_local_fav_added else R.string.player_local_fav_removed
+                            )
                         )
                     )
                 }
@@ -597,12 +620,12 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleFollowArtist(artist: Artist) {
         if (artist.id.isBlank()) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("Nghệ sĩ này chưa có hồ sơ để theo dõi"))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_artist_no_profile)))
             return
         }
         val permission = accessControlManager.check(AppPermission.SOCIAL_INTERACT, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
             return
         }
         val currentlyFollowing = artist.id in uiState.value.followingArtistIds
@@ -614,9 +637,9 @@ class PlayerViewModel @Inject constructor(
                 .onSuccess { confirmed ->
                     localFollowOverrides.update { it - artist.id }
                     val msg = if (confirmed) {
-                        "Đã theo dõi ${artist.name}"
+                        appLocaleManager.getString(R.string.artist_followed_msg, artist.name)
                     } else {
-                        "Đã bỏ theo dõi ${artist.name}"
+                        appLocaleManager.getString(R.string.artist_unfollowed_msg, artist.name)
                     }
                     _events.tryEmit(PlayerUiEvent.ShowMessage(msg))
                 }
@@ -624,7 +647,7 @@ class PlayerViewModel @Inject constructor(
                     localFollowOverrides.update { it - artist.id }
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            error.message ?: "Không thể cập nhật trạng thái theo dõi"
+                            error.message ?: appLocaleManager.getString(R.string.artist_follow_failed_msg)
                         )
                     )
                 }
@@ -634,35 +657,35 @@ class PlayerViewModel @Inject constructor(
     fun addToQueue(song: Song) {
         when (playbackController.enqueueSong(song)) {
             QueueAddResult.ADDED_TO_QUEUE ->
-                _events.tryEmit(PlayerUiEvent.ShowMessage("Đã thêm vào hàng đợi"))
+                _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.queue_added)))
             QueueAddResult.STARTED_PLAYBACK ->
-                _events.tryEmit(PlayerUiEvent.ShowMessage("Đang phát \"${song.title}\""))
+                _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.queue_started_playback, song.title)))
             QueueAddResult.ALREADY_IN_QUEUE ->
-                _events.tryEmit(PlayerUiEvent.ShowMessage("\"${song.title}\" đã có trong hàng đợi"))
+                _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.queue_already_in_queue, song.title)))
         }
     }
 
     fun playNextInQueue(song: Song) {
         playbackController.playNextInQueue(song)
-        _events.tryEmit(PlayerUiEvent.ShowMessage("Sẽ phát tiếp theo: \"${song.title}\""))
+        _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_play_next_msg, song.title)))
     }
 
     fun downloadSong(targetSong: Song? = null) {
         val song = targetSong ?: uiState.value.currentSong ?: return
         if (song.id in offlineRepository.downloadingSongIds.value) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("\"${song.title}\" đang được tải xuống"))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_downloading_msg, song.title)))
             return
         }
         viewModelScope.launch {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe ngoại tuyến..."))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_downloading_start, song.title)))
             offlineRepository.downloadSong(song)
                 .onSuccess {
-                    _events.tryEmit(PlayerUiEvent.ShowMessage("Đã tải xong \"${song.title}\""))
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_download_done, song.title)))
                 }
                 .onFailure { error ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            error.message ?: "Không thể tải bài hát xuống"
+                            error.message ?: appLocaleManager.getString(R.string.player_song_download_err)
                         )
                     )
                 }
@@ -679,12 +702,12 @@ class PlayerViewModel @Inject constructor(
                 }
             }
                 .onSuccess {
-                    _events.tryEmit(PlayerUiEvent.ShowMessage("Đã xóa bản tải xuống \"${song.title}\""))
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_download_deleted, song.title)))
                 }
                 .onFailure { error ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            error.message ?: "Không thể xóa bản tải xuống"
+                            error.message ?: appLocaleManager.getString(R.string.player_song_download_delete_err)
                         )
                     )
                 }
@@ -706,8 +729,9 @@ class PlayerViewModel @Inject constructor(
         }
         _events.tryEmit(
             PlayerUiEvent.ShowMessage(
-                if (enabled) "Đã bật Autoplay (tự phát bài tương tự)"
-                else "Đã tắt Autoplay"
+                appLocaleManager.getString(
+                    if (enabled) R.string.player_autoplay_on else R.string.player_autoplay_off
+                )
             )
         )
     }
@@ -716,7 +740,7 @@ class PlayerViewModel @Inject constructor(
         if (isSavingQueuePlaylist) return
         val currentQueue = uiState.value.queue
         if (currentQueue.isEmpty()) {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("Hàng đợi đang trống"))
+            _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_queue_empty_msg)))
             return
         }
         val coverUrl = uiState.value.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
@@ -733,14 +757,18 @@ class PlayerViewModel @Inject constructor(
                 ).onSuccess { playlist ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            "Đã lưu ${playlist.songIds.size} bài thành playlist \"${playlist.name}\""
+                            appLocaleManager.getString(
+                                R.string.player_queue_saved_msg,
+                                playlist.songIds.size,
+                                playlist.name
+                            )
                         )
                     )
                     loadUserPlaylists()
                 }.onFailure { err ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            err.localizedMessage ?: "Không thể lưu hàng đợi thành playlist"
+                            err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
                         )
                     )
                 }
@@ -764,7 +792,7 @@ class PlayerViewModel @Inject constructor(
                 .onFailure { error ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            error.message ?: "Không thể tải danh sách playlist"
+                            error.message ?: appLocaleManager.getString(R.string.player_err_load_playlists)
                         )
                     )
                 }
@@ -777,16 +805,16 @@ class PlayerViewModel @Inject constructor(
             playerRepository.addSongToPlaylist(playlist.id, song.id)
                 .onSuccess { added ->
                     val message = if (added) {
-                        "Đã thêm \"${song.title}\" vào playlist \"${playlist.name}\""
+                        appLocaleManager.getString(R.string.player_playlist_song_added, song.title, playlist.name)
                     } else {
-                        "\"${song.title}\" đã có trong \"${playlist.name}\""
+                        appLocaleManager.getString(R.string.player_playlist_song_exists, song.title, playlist.name)
                     }
                     _events.tryEmit(PlayerUiEvent.ShowMessage(message))
                 }
                 .onFailure { error ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            error.message ?: "Không thể thêm vào playlist"
+                            error.message ?: appLocaleManager.getString(R.string.player_err_add_to_playlist)
                         )
                     )
                 }
@@ -796,6 +824,7 @@ class PlayerViewModel @Inject constructor(
     fun shareSong(song: Song? = null) {
         val target = song ?: uiState.value.currentSong ?: return
         val shareText = GrandSoniqShareLinks.songShareText(
+            context = appLocaleManager.localizedContext(),
             title = target.title,
             artistName = target.artistName,
             songId = target.id
@@ -809,7 +838,11 @@ class PlayerViewModel @Inject constructor(
             playerRepository.getSongById(songId)
                 .onSuccess { song -> playSong(song) }
                 .onFailure { err ->
-                    _events.tryEmit(PlayerUiEvent.ShowMessage(err.localizedMessage ?: "Không tìm thấy bài hát"))
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            err.localizedMessage ?: appLocaleManager.getString(R.string.player_err_song_missing)
+                        )
+                    )
                 }
         }
     }

@@ -1,17 +1,23 @@
 package ntu.ntth.grandsoniq.core.model
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 
 /**
  * Trạng thái kiểm duyệt nội dung (`songs.moderation_status`, `albums.moderation_status`).
  * Chỉ nội dung `approved` mới được phát hành công khai.
  */
-enum class ModerationStatus(val key: String, val displayName: String) {
-    DRAFT("draft", "Bản nháp"),
-    PENDING("pending", "Chờ duyệt"),
-    APPROVED("approved", "Đã duyệt"),
-    REJECTED("rejected", "Từ chối"),
-    REMOVED("removed", "Đã gỡ vi phạm");
+enum class ModerationStatus(
+    val key: String,
+    val displayName: String,
+    @param:StringRes val displayNameRes: Int
+) {
+    DRAFT("draft", "Bản nháp", R.string.moderation_draft),
+    PENDING("pending", "Chờ duyệt", R.string.moderation_pending),
+    APPROVED("approved", "Đã duyệt", R.string.moderation_approved),
+    REJECTED("rejected", "Từ chối", R.string.moderation_rejected),
+    REMOVED("removed", "Đã gỡ vi phạm", R.string.moderation_removed);
 
     companion object {
         fun fromKey(raw: String?): ModerationStatus = when (raw?.trim()?.lowercase()) {
@@ -28,9 +34,13 @@ enum class ModerationStatus(val key: String, val displayName: String) {
  * Trạng thái hợp tác của đơn vị phát hành (`publishers.status`).
  * Publisher bị `suspended` không được gửi hoặc phát hành nội dung mới.
  */
-enum class PublisherStatus(val key: String, val displayName: String) {
-    ACTIVE("active", "Đang hoạt động"),
-    SUSPENDED("suspended", "Tạm đình chỉ");
+enum class PublisherStatus(
+    val key: String,
+    val displayName: String,
+    @param:StringRes val displayNameRes: Int
+) {
+    ACTIVE("active", "Đang hoạt động", R.string.pub_status_active),
+    SUSPENDED("suspended", "Tạm đình chỉ", R.string.pub_status_suspended);
 
     companion object {
         fun fromKey(raw: String?): PublisherStatus = when (raw?.trim()?.lowercase()) {
@@ -70,11 +80,15 @@ data class UserRoleAssignment(
 /**
  * Trạng thái xử lý phản hồi / báo lỗi (`feedback_reports.status`).
  */
-enum class ReportStatus(val key: String, val displayName: String) {
-    OPEN("open", "Chờ xử lý"),
-    IN_REVIEW("in_review", "Đang xem xét"),
-    RESOLVED("resolved", "Đã xử lý"),
-    DISMISSED("dismissed", "Bỏ qua");
+enum class ReportStatus(
+    val key: String,
+    val displayName: String,
+    @param:StringRes val displayNameRes: Int
+) {
+    OPEN("open", "Chờ xử lý", R.string.report_status_open),
+    IN_REVIEW("in_review", "Đang xem xét", R.string.report_status_in_review),
+    RESOLVED("resolved", "Đã xử lý", R.string.report_status_resolved),
+    DISMISSED("dismissed", "Bỏ qua", R.string.report_status_dismissed);
 
     companion object {
         fun fromKey(raw: String?): ReportStatus = when (raw?.trim()?.lowercase()) {

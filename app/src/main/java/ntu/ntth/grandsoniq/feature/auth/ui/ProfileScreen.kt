@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -73,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -212,7 +215,8 @@ internal fun ProfileScreenContent(
     modifier: Modifier = Modifier
 ) {
     val user = state.user
-    val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
+    val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
+        ?: stringResource(R.string.settings_account_fallback)
     var followerCount by remember { mutableIntStateOf(0) }
     var followingUserCount by remember { mutableIntStateOf(user?.followingUserIds?.size ?: 0) }
     val targetUid = user?.uid?.takeIf { it.isNotBlank() } ?: FirebaseAuth.getInstance().currentUser?.uid
@@ -272,7 +276,7 @@ internal fun ProfileScreenContent(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Quay lại",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
             }
@@ -314,8 +318,8 @@ internal fun ProfileScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        ProfileFollowCount(count = followerCount.toLong(), label = "người theo dõi")
-                        ProfileFollowCount(count = totalFollowingCount.toLong(), label = "đang theo dõi")
+                        ProfileFollowCount(count = followerCount.toLong(), label = stringResource(R.string.profile_followers_label))
+                        ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
                     }
                 }
             }
@@ -334,7 +338,7 @@ internal fun ProfileScreenContent(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Chỉnh sửa",
+                        text = stringResource(R.string.common_edit),
                         color = GrandSoniqTextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -348,7 +352,7 @@ internal fun ProfileScreenContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Music DNA",
+                        text = stringResource(R.string.profile_music_dna),
                         color = GrandSoniqAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -358,7 +362,7 @@ internal fun ProfileScreenContent(
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Cài đặt",
+                        contentDescription = stringResource(R.string.settings_title),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
                     )
@@ -375,7 +379,7 @@ internal fun ProfileScreenContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Danh sách phát",
+                    text = stringResource(R.string.profile_playlists_title),
                     modifier = Modifier.semantics { heading() },
                     color = GrandSoniqTextPrimary,
                     fontSize = 20.sp,
@@ -384,7 +388,7 @@ internal fun ProfileScreenContent(
                 IconButton(onClick = onCreatePlaylistClick) {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "Thêm danh sách phát",
+                        contentDescription = stringResource(R.string.profile_add_playlist_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(24.dp)
                     )
@@ -413,14 +417,14 @@ internal fun ProfileScreenContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Không có danh sách phát nào",
+                        text = stringResource(R.string.profile_no_playlists_title),
                         color = GrandSoniqTextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Người khác sẽ có thể xem nội dung bạn yêu thích, chia sẻ danh sách phát và lưu lại để nghe sau.",
+                        text = stringResource(R.string.profile_no_playlists_subtitle),
                         color = GrandSoniqTextMuted,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -434,7 +438,7 @@ internal fun ProfileScreenContent(
                         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Thêm danh sách phát",
+                            text = stringResource(R.string.profile_add_playlist_desc),
                             color = GrandSoniqTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -472,8 +476,11 @@ internal fun ProfileScreenContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val visibilityText = stringResource(
+                            if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                        )
                         Text(
-                            text = "${playlist.songIds.size} bài hát · ${if (playlist.isPublic) "Công khai" else "Riêng tư"}",
+                            text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )
@@ -492,9 +499,9 @@ internal fun ProfileScreenContent(
             ) {
                 Text(
                     text = if (state.selectedRecentTab == ProfileRecentTab.ARTISTS) {
-                        "Nghệ sĩ đã nghe gần đây"
+                        stringResource(R.string.profile_recent_artists_title)
                     } else {
-                        "Bài hát đã nghe gần đây"
+                        stringResource(R.string.profile_recent_songs_title)
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -508,12 +515,12 @@ internal fun ProfileScreenContent(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RecentModeChip(
-                        label = "Nghệ sĩ",
+                        label = stringResource(R.string.profile_tab_artists),
                         selected = state.selectedRecentTab == ProfileRecentTab.ARTISTS,
                         onClick = { onSelectRecentTab(ProfileRecentTab.ARTISTS) }
                     )
                     RecentModeChip(
-                        label = "Bài hát",
+                        label = stringResource(R.string.profile_tab_songs),
                         selected = state.selectedRecentTab == ProfileRecentTab.SONGS,
                         onClick = { onSelectRecentTab(ProfileRecentTab.SONGS) }
                     )
@@ -526,7 +533,7 @@ internal fun ProfileScreenContent(
                 if (state.recentArtists.isEmpty() && !state.isLoading) {
                     item {
                         Text(
-                            text = "Chưa có nghệ sĩ nào trong lịch sử nghe gần đây.",
+                            text = stringResource(R.string.profile_recent_artists_empty),
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )
@@ -553,7 +560,7 @@ internal fun ProfileScreenContent(
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
                                 ) {
                                     Text(
-                                        text = if (state.showAllRecent) "Thu gọn" else "Xem tất cả nghệ sĩ",
+                                        text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_artists),
                                         color = GrandSoniqTextPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -569,7 +576,7 @@ internal fun ProfileScreenContent(
                 if (state.recentSongs.isEmpty() && !state.isLoading) {
                     item {
                         Text(
-                            text = "Chưa có bài hát nào trong lịch sử nghe gần đây.",
+                            text = stringResource(R.string.profile_recent_songs_empty),
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )
@@ -596,7 +603,7 @@ internal fun ProfileScreenContent(
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
                                 ) {
                                     Text(
-                                        text = if (state.showAllRecent) "Thu gọn" else "Xem tất cả bài hát",
+                                        text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_songs),
                                         color = GrandSoniqTextPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -655,8 +662,9 @@ private fun RecentArtistRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            val locale = LocalConfiguration.current.locales[0]
             Text(
-                text = artist.name.ifBlank { "Nghệ sĩ" },
+                text = artist.name.ifBlank { stringResource(R.string.common_artist) },
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -664,7 +672,7 @@ private fun RecentArtistRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${formatCountVi(artist.followerCount)} người theo dõi",
+                text = stringResource(R.string.profile_artist_followers_format, formatCount(locale, artist.followerCount)),
                 color = GrandSoniqTextMuted,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -709,9 +717,10 @@ private fun RecentSongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val artistFallback = stringResource(R.string.common_artist)
             Text(
                 text = buildString {
-                    append(song.artistName.ifBlank { "Nghệ sĩ" })
+                    append(song.artistName.ifBlank { artistFallback })
                     if (song.duration > 0L) {
                         append(" · ${DateTimeUtils.formatTrackDuration(song.duration)}")
                     }
@@ -741,14 +750,14 @@ private fun EditProfileDialog(
         containerColor = GrandSoniqPanel,
         titleContentColor = GrandSoniqTextPrimary,
         title = {
-            Text(text = "Chỉnh sửa hồ sơ", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Text(text = stringResource(R.string.profile_edit_title), fontWeight = FontWeight.Bold, fontSize = 19.sp)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Tên hiển thị") },
+                    label = { Text(stringResource(R.string.auth_display_name_label)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = GrandSoniqAccent,
@@ -765,13 +774,13 @@ private fun EditProfileDialog(
                     onClick = onSwitchAccount,
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
+                    Text(stringResource(R.string.profile_switch_account), color = GrandSoniqAccent)
                 }
                 TextButton(
                     onClick = onSignOut,
                     contentPadding = PaddingValues(0.dp)
                 ) {
-                    Text("Đăng xuất", color = Color(0xFFFF7A7A))
+                    Text(stringResource(R.string.common_sign_out), color = Color(0xFFFF7A7A))
                 }
             }
         },
@@ -785,12 +794,12 @@ private fun EditProfileDialog(
                     contentColor = GrandSoniqOnAccent
                 )
             ) {
-                Text("Lưu", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_save), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Hủy", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
             }
         }
     )
@@ -798,10 +807,11 @@ private fun EditProfileDialog(
 
 @Composable
 private fun ProfileFollowCount(count: Long, label: String) {
+    val locale = LocalConfiguration.current.locales[0]
     Text(
         text = buildAnnotatedString {
             withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
-                append(formatCountVi(count))
+                append(formatCount(locale, count))
             }
             append(" ")
             append(label)
@@ -812,8 +822,8 @@ private fun ProfileFollowCount(count: Long, label: String) {
     )
 }
 
-private fun formatCountVi(count: Long): String =
-    NumberFormat.getIntegerInstance(Locale.Builder().setLanguage("vi").setRegion("VN").build()).format(count)
+private fun formatCount(locale: Locale, count: Long): String =
+    NumberFormat.getIntegerInstance(locale).format(count)
 
 @Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 820)
 @Preview(
