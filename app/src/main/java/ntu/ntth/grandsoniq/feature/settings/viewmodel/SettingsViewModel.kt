@@ -59,6 +59,12 @@ class SettingsViewModel @Inject constructor(
     private val _events = MutableSharedFlow<SettingsUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<SettingsUiEvent> = _events.asSharedFlow()
 
+    init {
+        viewModelScope.launch {
+            settingsRepository.syncFromCloud()
+        }
+    }
+
     private val networkPrefsFlow = combine(
         settingsRepository.audioQuality,
         settingsRepository.downloadAudioQuality,

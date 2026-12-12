@@ -388,6 +388,9 @@ fun SongInfoDialog(
                 InfoRow("Tên bài hát", song.title)
                 InfoRow("Nghệ sĩ", song.artistName.ifBlank { "Đang cập nhật" })
                 if (song.genre.isNotBlank()) InfoRow("Thể loại", song.genre)
+                song.publisher?.name?.takeIf { it.isNotBlank() }?.let { publisherName ->
+                    InfoRow("Đơn vị phát hành", publisherName)
+                }
                 if (song.mood.isNotBlank()) InfoRow("Tâm trạng", song.mood)
                 InfoRow("Thời lượng", DateTimeUtils.formatTrackDuration(song.duration))
                 InfoRow("Lượt nghe", song.playCount.toString())

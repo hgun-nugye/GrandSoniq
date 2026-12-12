@@ -7,8 +7,12 @@ const {
   buildArtistDoc,
   buildAlbumDoc,
   buildSongDoc,
+  buildSongArtistDocs,
+  buildSongAudioTierDocs,
   buildPlaylistDoc,
+  buildPlaylistSongDocs,
   buildUserDoc,
+  buildUserSettingsDoc,
   initFirestore
 } = require("./lib/helpers");
 
@@ -59,8 +63,8 @@ async function seed() {
     operations.push({ collection: "genres", id: doc.id, data: doc.data });
   });
 
-  (rawData.artists || []).forEach((item) => {
-    const doc = buildArtistDoc(item);
+  (rawData.artists || []).forEach((item, index) => {
+    const doc = buildArtistDoc(item, baseMs - index * 60_000);
     operations.push({ collection: "artists", id: doc.id, data: doc.data });
   });
 
@@ -70,21 +74,34 @@ async function seed() {
   });
 
   syncedCatalog.songs.forEach((item, index) => {
-    const doc = buildSongDoc(item, BASE_DIR, baseMs - index * 60_000);
-    const data = isDryRun
-      ? doc.data
-      : { ...doc.data, artistId: admin.firestore.FieldValue.delete() };
-    operations.push({ collection: "songs", id: doc.id, data });
+    const tsMs = baseMs - index * 60_000;
+    const doc = buildSongDoc(item, BASE_DIR, tsMs);
+    operations.push({ collection: "songs", id: doc.id, data: doc.data });
+
+    buildSongArtistDocs(item, doc.id).forEach((saDoc) => {
+      operations.push({ collection: "song_artists", id: saDoc.id, data: saDoc.data });
+    });
+
+    buildSongAudioTierDocs(item, doc.id).forEach((tierDoc) => {
+      operations.push({ collection: "song_audio_tiers", id: tierDoc.id, data: tierDoc.data });
+    });
   });
 
   syncedCatalog.playlists.forEach((item, index) => {
-    const doc = buildPlaylistDoc(item, baseMs - index * 60_000);
+    const tsMs = baseMs - index * 60_000;
+    const doc = buildPlaylistDoc(item, tsMs);
     operations.push({ collection: "playlists", id: doc.id, data: doc.data });
+
+    buildPlaylistSongDocs(item, doc.id, doc.data.owner_id, tsMs).forEach((psDoc) => {
+      operations.push({ collection: "playlist_songs", id: psDoc.id, data: psDoc.data });
+    });
   });
 
   if (rawData.demoUser) {
     const userDoc = buildUserDoc(rawData.demoUser, baseMs);
+    const settingsDoc = buildUserSettingsDoc(rawData.demoUser, userDoc.id, baseMs);
     operations.push({ collection: "users", id: userDoc.id, data: userDoc.data });
+    operations.push({ collection: "user_settings", id: settingsDoc.id, data: settingsDoc.data });
   }
 
   const primarySongId = rawData.songs?.[0]?.id || "";
@@ -96,35 +113,40 @@ async function seed() {
 
   if (primarySongId) {
     operations.push({
-      collection: "comments",
-      id: "cmt_001",
+      collection: "listening_rooms",
+      id: "JAM889",
       data: {
-        id: "cmt_001",
-        targetId: primarySongId,
-        targetType: "song",
-        userId: primaryUserId,
-        userName: rawData.demoUser?.displayName || "Nguyễn Văn A",
-        userAvatar: "",
-        content: "Bình luận theo nhịp nhạc.",
-        songPositionMs: 15000,
-        createdAt: nowTs
+        id: "JAM889",
+        host_id: primaryUserId,
+        room_name: "Phòng nhạc cuối tuần",
+        is_active: true,
+        current_song_id: primarySongId,
+        is_playing: false,
+        position_ms: 0,
+        created_at: nowTs,
+        updated_at: nowTs
       }
     });
 
     operations.push({
-      collection: "listeningRooms",
-      id: "JAM889",
+      collection: "room_members",
+      id: `JAM889__${primaryUserId}`,
       data: {
-        id: "JAM889",
-        hostId: primaryUserId,
-        roomName: "Phòng nhạc cuối tuần",
-        isActive: true,
-        memberIds: [primaryUserId],
-        currentSongId: primarySongId,
-        isPlaying: false,
-        positionMs: 0,
-        queueSongIds: [primarySongId],
-        updatedAt: nowTs
+        room_id: "JAM889",
+        user_id: primaryUserId,
+        joined_at: nowTs
+      }
+    });
+
+    operations.push({
+      collection: "room_queue",
+      id: "JAM889__00001",
+      data: {
+        room_id: "JAM889",
+        position: 0,
+        song_id: primarySongId,
+        added_by: primaryUserId,
+        added_at: nowTs
       }
     });
   }
@@ -135,14 +157,14 @@ async function seed() {
       id: "sub_001",
       data: {
         id: "sub_001",
-        userId: primaryUserId,
-        planType: "monthly",
+        user_id: primaryUserId,
+        order_id: null,
         amount: 59000,
-        currency: "VND",
-        provider: "google_play",
         status: "active",
-        startDate: nowTs,
-        endDate: oneMonthLaterTs
+        start_date: nowTs,
+        end_date: oneMonthLaterTs,
+        cancelled_at: null,
+        cancellation_reason: null
       }
     });
   }

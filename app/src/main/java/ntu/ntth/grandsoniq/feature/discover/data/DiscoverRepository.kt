@@ -1,30 +1,62 @@
 package ntu.ntth.grandsoniq.feature.discover.data
 
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.AlbumFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.ModerationStatus
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal data class UserPersonalizationSnapshot(
+    val followingArtistIds: Set<String> = emptySet(),
+    val favoriteSongIds: Set<String> = emptySet(),
+    val recentSongIds: List<String> = emptyList(),
+    val savedAlbumIds: Set<String> = emptySet()
+)
+
 /**
- * Repository tải dữ liệu Trang chủ và Khám phá kèm chiến lược Stale-While-Revalidate với [CatalogCacheStore].
+ * Repository tải dữ liệu Trang chủ và Khám phá chuẩn 31 bảng 3NF kèm chiến lược Stale-While-Revalidate với [CatalogCacheStore].
  */
 @Singleton
 internal class DiscoverRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val cacheStore: CatalogCacheStore
+    private val cacheStore: CatalogCacheStore,
+    private val catalogHydrator: CatalogHydrator
 ) {
+    private fun List<Song>.filterPlayableOrEmpty(): List<Song> {
+        if (isEmpty()) return emptyList()
+        return if (all { it.resolveAudioUrl().isBlank() }) emptyList() else this
+    }
+
     suspend fun loadCachedHome(): HomeCatalogSnapshot? =
         cacheStore.readHomeSnapshot()?.let { snapshot ->
+            val validSongs = snapshot.songs.filterPlayableOrEmpty()
+            if (snapshot.songs.isNotEmpty() && validSongs.isEmpty()) {
+                return@let null
+            }
             snapshot.copy(
+                songs = validSongs,
                 playlists = snapshot.playlists.filter { it.isCuratedForHome }
             ).takeUnless { it.isEmpty }
         }
@@ -32,31 +64,49 @@ internal class DiscoverRepository @Inject constructor(
     suspend fun refreshHome(): Result<HomeCatalogSnapshot> = coroutineScope {
         val songsDeferred = async {
             runCatching {
-                firestore.collection("songs").limit(50).get(Source.SERVER).await()
+                val raw = firestore.collection(Collections.SONGS)
+                    .whereEqualTo(SongFields.MODERATION_STATUS, ModerationStatus.APPROVED)
+                    .limit(60)
+                    .get(Source.SERVER)
+                    .await()
+                    .documents
                     .mapNotNull { it.toSongSafe() }
+                catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
                     .sortedByDescending { it.createdAt }
             }
         }
         val albumsDeferred = async {
             runCatching {
-                firestore.collection("albums").limit(24).get(Source.SERVER).await()
+                val raw = firestore.collection(Collections.ALBUMS)
+                    .whereEqualTo(AlbumFields.MODERATION_STATUS, ModerationStatus.APPROVED)
+                    .limit(24)
+                    .get(Source.SERVER)
+                    .await()
+                    .documents
                     .mapNotNull { it.toAlbumSafe() }
+                catalogHydrator.hydrateAlbums(raw, includeUnapproved = false)
             }
         }
         val artistsDeferred = async {
             runCatching {
-                firestore.collection("artists").limit(24).get(Source.SERVER).await()
+                firestore.collection(Collections.ARTISTS)
+                    .limit(48)
+                    .get(Source.SERVER)
+                    .await()
+                    .documents
                     .mapNotNull { it.toArtistSafe() }
             }
         }
         val playlistsDeferred = async {
             runCatching {
-                firestore.collection("playlists")
-                    .whereEqualTo("isPublic", true)
+                val raw = firestore.collection(Collections.PLAYLISTS)
+                    .whereEqualTo(PlaylistFields.IS_PUBLIC, true)
                     .limit(50)
                     .get(Source.SERVER)
                     .await()
+                    .documents
                     .mapNotNull { it.toPlaylistSafe() }
+                catalogHydrator.hydratePlaylistsWithSongIds(raw)
                     .filter { it.isCuratedForHome }
             }
         }
@@ -75,7 +125,7 @@ internal class DiscoverRepository @Inject constructor(
             )
         }
 
-        val cachedFallback = cacheStore.readHomeSnapshot()
+        val cachedFallback = loadCachedHome()
         val snapshot = HomeCatalogSnapshot(
             songs = songsRes.getOrElse { cachedFallback?.songs.orEmpty() },
             albums = albumsRes.getOrElse { cachedFallback?.albums.orEmpty() },
@@ -88,32 +138,106 @@ internal class DiscoverRepository @Inject constructor(
         Result.success(snapshot)
     }
 
+    suspend fun loadUserPersonalizationSignals(uid: String): UserPersonalizationSnapshot =
+        withContext(Dispatchers.IO) {
+            if (uid.isBlank()) return@withContext UserPersonalizationSnapshot()
+            coroutineScope {
+                val followingDeferred = async {
+                    runCatching {
+                        firestore.collection(Collections.USER_FOLLOWING_ARTISTS)
+                            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { (it.data?.get(LibraryRelationFields.ARTIST_ID) as? String)?.trim() }
+                            .filter { it.isNotBlank() }
+                            .toSet()
+                    }.getOrDefault(emptySet())
+                }
+                val favDeferred = async {
+                    runCatching {
+                        firestore.collection(Collections.USER_FAVORITE_SONGS)
+                            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { (it.data?.get(LibraryRelationFields.SONG_ID) as? String)?.trim() }
+                            .filter { it.isNotBlank() }
+                            .toSet()
+                    }.getOrDefault(emptySet())
+                }
+                val recentDeferred = async {
+                    runCatching {
+                        firestore.collection(Collections.USER_RECENT_PLAYS)
+                            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { doc ->
+                                val sid = (doc.data?.get(LibraryRelationFields.SONG_ID) as? String)?.trim().orEmpty()
+                                val playedAt = doc.data?.get(LibraryRelationFields.PLAYED_AT).toEpochMillis()
+                                if (sid.isBlank()) null else sid to playedAt
+                            }
+                            .sortedByDescending { it.second }
+                            .map { it.first }
+                            .distinct()
+                            .take(30)
+                    }.getOrDefault(emptyList())
+                }
+                val savedAlbumsDeferred = async {
+                    runCatching {
+                        firestore.collection(Collections.USER_SAVED_ALBUMS)
+                            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { (it.data?.get(LibraryRelationFields.ALBUM_ID) as? String)?.trim() }
+                            .filter { it.isNotBlank() }
+                            .toSet()
+                    }.getOrDefault(emptySet())
+                }
+
+                UserPersonalizationSnapshot(
+                    followingArtistIds = followingDeferred.await(),
+                    favoriteSongIds = favDeferred.await(),
+                    recentSongIds = recentDeferred.await(),
+                    savedAlbumIds = savedAlbumsDeferred.await()
+                )
+            }
+        }
+
     suspend fun readCachedChart(): List<Song> =
-        cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART)
+        cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART).filterPlayableOrEmpty()
 
     suspend fun refreshChart(): Result<List<Song>> = fetchAndCache(
         save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_CHART, it) }
     ) {
-        firestore.collection("songs")
-            .orderBy("playCount", Query.Direction.DESCENDING)
-            .limit(24)
+        val raw = firestore.collection(Collections.SONGS)
+            .orderBy(SongFields.PLAY_COUNT, Query.Direction.DESCENDING)
+            .limit(40)
             .get(Source.SERVER)
             .await()
+            .documents
             .mapNotNull { it.toSongSafe() }
+        catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+            .take(24)
     }
 
     suspend fun readCachedReleases(): List<Song> =
-        cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES)
+        cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES).filterPlayableOrEmpty()
 
     suspend fun refreshReleases(): Result<List<Song>> = fetchAndCache(
         save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES, it) }
     ) {
-        firestore.collection("songs")
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(2)
+        val raw = firestore.collection(Collections.SONGS)
+            .orderBy(SongFields.CREATED_AT, Query.Direction.DESCENDING)
+            .limit(20)
             .get(Source.SERVER)
             .await()
+            .documents
             .mapNotNull { it.toSongSafe() }
+        catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+            .take(2)
     }
 
     suspend fun readCachedGenres(): List<Pair<String, String>> = cacheStore.readGenres()
@@ -121,11 +245,12 @@ internal class DiscoverRepository @Inject constructor(
     suspend fun refreshGenres(): Result<List<Pair<String, String>>> = fetchAndCache(
         save = { cacheStore.saveGenres(it) }
     ) {
-        firestore.collection("genres")
+        firestore.collection(Collections.GENRES)
             .get(Source.SERVER)
             .await()
+            .documents
             .mapNotNull { doc ->
-                val name = (doc.data["name"] as? String)?.trim().orEmpty()
+                val name = (doc.data?.get(GenreFields.NAME) as? String)?.trim().orEmpty()
                 if (name.isBlank()) null else doc.id to name
             }
     }
@@ -166,26 +291,28 @@ internal class DiscoverRepository @Inject constructor(
             }
         ) {
             val genresDeferred = async {
-                firestore.collection("genres").get(Source.SERVER).await().documents
+                firestore.collection(Collections.GENRES).get(Source.SERVER).await().documents
             }
-            val cachedHome = cacheStore.readHomeSnapshot()
+            val cachedHome = loadCachedHome()
             val songsDeferred = async {
                 runCatching {
-                    firestore.collection("songs")
-                        .orderBy("playCount", Query.Direction.DESCENDING)
+                    val raw = firestore.collection(Collections.SONGS)
+                        .orderBy(SongFields.PLAY_COUNT, Query.Direction.DESCENDING)
                         .limit(80)
                         .get(Source.SERVER)
                         .await()
+                        .documents
                         .mapNotNull { it.toSongSafe() }
+                    catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
                 }.getOrDefault(emptyList())
             }
             val artistsDeferred = async {
                 runCatching {
-                    firestore.collection("artists")
-                        .orderBy("followerCount", Query.Direction.DESCENDING)
+                    firestore.collection(Collections.ARTISTS)
                         .limit(60)
                         .get(Source.SERVER)
                         .await()
+                        .documents
                         .mapNotNull { it.toArtistSafe() }
                 }.getOrDefault(emptyList())
             }
@@ -199,21 +326,16 @@ internal class DiscoverRepository @Inject constructor(
 
             val rawGenres = if (genreDocs.isNotEmpty()) {
                 genreDocs.mapNotNull { doc ->
-                    val name = (doc.data?.get("name") as? String)?.trim().orEmpty()
-                    if (name.isBlank()) null else Triple(
-                        doc.id,
-                        name,
-                        (doc.data?.get("coverUrl") as? String)?.trim()
-                            ?: (doc.data?.get("imageUrl") as? String)?.trim().orEmpty()
-                    )
+                    val name = (doc.data?.get(GenreFields.NAME) as? String)?.trim().orEmpty()
+                    if (name.isBlank()) null else Triple(doc.id, name, "")
                 }
             } else {
                 allSongs
-                    .filter { it.genre.isNotBlank() }
-                    .distinctBy { it.genre.trim().lowercase() }
+                    .filter { it.genre.isNotBlank() || it.genreID.isNotBlank() }
+                    .distinctBy { it.genreID.ifBlank { it.genre }.trim().lowercase() }
                     .map { song ->
-                        val gName = song.genre.trim()
-                        val gId = song.genreID.ifBlank { gName.lowercase() }
+                        val gId = song.genreID.ifBlank { song.genre.trim().lowercase() }
+                        val gName = song.genre.ifBlank { gId.uppercase() }
                         Triple(gId, gName, "")
                     }
             }
@@ -229,7 +351,6 @@ internal class DiscoverRepository @Inject constructor(
                 if (resolved.isNotBlank()) {
                     Triple(genreId, genreName, resolved)
                 } else {
-                    // Fallback truy vấn trực tiếp theo genreId/genre nếu top 80 bài hát chưa phủ đủ thể loại này
                     val remoteGenreSongs = runCatching {
                         loadTopGenreSongs(genreId = genreId, genreName = genreName).getOrDefault(emptyList())
                     }.getOrDefault(emptyList())
@@ -240,8 +361,8 @@ internal class DiscoverRepository @Inject constructor(
                         .take(10)
                     if (missingArtistIds.isNotEmpty()) {
                         runCatching {
-                            firestore.collection("artists")
-                                .whereIn(com.google.firebase.firestore.FieldPath.documentId(), missingArtistIds)
+                            firestore.collection(Collections.ARTISTS)
+                                .whereIn(FieldPath.documentId(), missingArtistIds)
                                 .get(Source.SERVER)
                                 .await()
                                 .documents
@@ -267,7 +388,7 @@ internal class DiscoverRepository @Inject constructor(
         genreName: String,
         docCoverUrl: String,
         songs: List<Song>,
-        artistsById: Map<String, ntu.ntth.grandsoniq.core.model.Artist>
+        artistsById: Map<String, Artist>
     ): String {
         val cleanId = genreId.trim().lowercase()
         val cleanName = genreName.trim().lowercase()
@@ -290,15 +411,13 @@ internal class DiscoverRepository @Inject constructor(
                     .thenByDescending { it.createdAt }
             )
 
-        // Ưu tiên ảnh đại diện nghệ sĩ tiêu biểu của thể loại đó (hợp khung tròn),
-        // sau đó tới ảnh bìa bài hát tiêu biểu có lượt nghe cao nhất, rồi mới tới coverUrl trên doc genres.
         val representativeArtistImage = matchingSongs
             .asSequence()
             .flatMap { it.resolvedArtistIds().asSequence() }
             .mapNotNull { artistId -> artistsById[artistId] }
             .sortedWith(
-                compareByDescending<ntu.ntth.grandsoniq.core.model.Artist> { it.isVerified }
-                    .thenByDescending { it.followerCount }
+                compareByDescending<Artist> { it.isVerified }
+                    .thenByDescending { it.avatarUrl.isNotBlank() }
             )
             .map { it.avatarUrl.trim().ifBlank { it.coverUrl.trim() } }
             .firstOrNull { it.isNotBlank() }
@@ -315,58 +434,53 @@ internal class DiscoverRepository @Inject constructor(
 
     suspend fun readCachedGenreSongs(genreId: String): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.genreSongsKey(genreId))
+            .filterPlayableOrEmpty()
             .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
             .take(50)
 
-    suspend fun refreshGenreSongs(genreId: String): Result<List<Song>> = fetchAndCache(
-        save = { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(genreId), it) }
-    ) {
-        firestore.collection("songs")
-            .whereEqualTo("genreId", genreId)
-            .limit(50)
-            .get(Source.SERVER)
-            .await()
-            .mapNotNull { it.toSongSafe() }
-            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
-            .take(50)
+    suspend fun refreshGenreSongs(genreId: String): Result<List<Song>> {
+        val cleanId = genreId.trim().lowercase()
+        return fetchAndCache(
+            save = { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(cleanId), it) }
+        ) {
+            val raw = firestore.collection(Collections.SONGS)
+                .whereEqualTo(SongFields.GENRE_ID, cleanId)
+                .limit(50)
+                .get(Source.SERVER)
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+            catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+                .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+                .take(50)
+        }
     }
 
     suspend fun loadTopGenreSongs(genreId: String, genreName: String): Result<List<Song>> = runCatching {
         val cleanId = genreId.trim().lowercase()
-        val cleanName = genreName.trim()
-        val cacheKey = cleanId.ifBlank { cleanName.lowercase() }
+        val cacheKey = cleanId.ifBlank { genreName.trim().lowercase() }
 
-        val byId = if (cleanId.isNotBlank()) {
-            firestore.collection("songs")
-                .whereEqualTo("genreId", cleanId)
+        val rawSongs = if (cleanId.isNotBlank()) {
+            firestore.collection(Collections.SONGS)
+                .whereEqualTo(SongFields.GENRE_ID, cleanId)
                 .limit(50)
                 .get(Source.SERVER)
                 .await()
+                .documents
                 .mapNotNull { it.toSongSafe() }
         } else {
             emptyList()
         }
 
-        val rawSongs = if (byId.isNotEmpty() || cleanName.isBlank()) {
-            byId
-        } else {
-            firestore.collection("songs")
-                .whereEqualTo("genre", cleanName)
-                .limit(50)
-                .get(Source.SERVER)
-                .await()
-                .mapNotNull { it.toSongSafe() }
-        }
-
-        val sorted = rawSongs
+        val hydrated = catalogHydrator.hydrateSongs(rawSongs, includeUnapproved = false)
             .distinctBy { it.id }
             .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
             .take(50)
 
-        if (cacheKey.isNotBlank() && sorted.isNotEmpty()) {
-            runCatching { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(cacheKey), sorted) }
+        if (cacheKey.isNotBlank() && hydrated.isNotEmpty()) {
+            runCatching { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(cacheKey), hydrated) }
         }
-        sorted
+        hydrated
     }.recoverCatching { err ->
         val cleanId = genreId.trim().lowercase()
         val cacheKey = cleanId.ifBlank { genreName.trim().lowercase() }

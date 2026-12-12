@@ -71,6 +71,7 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
@@ -425,6 +426,37 @@ internal fun AlbumDetailContent(
                         textAlign = TextAlign.Center
                     )
 
+                    album.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = pub.logoUrl,
+                                modifier = Modifier.size(18.dp),
+                                shape = CircleShape,
+                                fallbackIcon = Icons.Rounded.Album,
+                                iconSizeFraction = 0.6f
+                            )
+                            Text(
+                                text = "Phát hành: ${pub.name}",
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pub.isVerified) {
+                                Icon(
+                                    imageVector = Icons.Filled.Verified,
+                                    contentDescription = "Đơn vị phát hành xác minh",
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(18.dp))
 
                     Row(
@@ -515,7 +547,7 @@ internal fun AlbumDetailContent(
                         isPlaying = playbackSnapshot.currentSong?.id == song.id,
                         isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
                         isDownloaded = song.id in state.downloadedSongIds,
-                        trackNumber = index + 1,
+                        trackNumber = song.trackNumber ?: (index + 1),
                         subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
                         showArtwork = true,
                         onClick = { onSongClick(song) },
@@ -564,7 +596,13 @@ private fun AlbumDetailScreenPreview() {
             artistId = "art_1",
             artistName = "An Nhiên",
             songIds = sampleSongs.map { it.id },
-            releaseDate = 1_735_689_600_000L
+            releaseDate = 1_735_689_600_000L,
+            publisherId = "pub_grandsoniq",
+            publisher = Publisher(
+                id = "pub_grandsoniq",
+                name = "GrandSoniq Music",
+                isVerified = true
+            )
         ),
         artist = Artist(id = "art_1", name = "An Nhiên", isVerified = true),
         songs = sampleSongs,

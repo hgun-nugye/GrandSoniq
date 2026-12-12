@@ -75,52 +75,87 @@ async function run() {
   }
 
   if (command === "set-artists" || command === "add-artists") {
-    const existingIds = Array.isArray(songData.artistIds)
-      ? songData.artistIds.filter(Boolean)
-      : songData.artistId
-        ? [songData.artistId]
-        : [];
+    const existingSaSnap = await db.collection("song_artists").where("song_id", "==", songId).get();
+    const existingPrimary = [];
+    const existingFeatured = [];
+    for (const doc of existingSaSnap.docs) {
+      const data = doc.data() || {};
+      const aid = String(data.artist_id || "").trim();
+      if (!aid) continue;
+      if (data.artist_role === "primary") existingPrimary.push(aid);
+      else existingFeatured.push(aid);
+    }
+    const existingIds = [...new Set([...existingPrimary, ...existingFeatured])];
     const targetIds =
       command === "add-artists"
         ? [...new Set([...existingIds, ...inputIds])]
         : inputIds;
 
     const targetNames = await resolveArtists(db, targetIds);
-    const patch = {
-      artistIds: targetIds,
-      artistNames: targetNames,
-      artistName: targetNames.join(", "),
-    };
-    if (Object.prototype.hasOwnProperty.call(songData, "artistId")) {
-      patch.artistId = admin.firestore.FieldValue.delete();
+    const targetDocIds = new Set(targetIds.map((aid) => `${songId}__${aid}`));
+    const batch = db.batch();
+    for (const staleDoc of existingSaSnap.docs) {
+      if (!targetDocIds.has(staleDoc.id)) {
+        batch.delete(staleDoc.ref);
+      }
     }
-    await songRef.update(patch);
-    console.log(`Đã cập nhật nghệ sĩ cho songs/${songId}:`, {
+    targetIds.forEach((artistId, index) => {
+      const docId = `${songId}__${artistId}`;
+      batch.set(
+        db.collection("song_artists").doc(docId),
+        {
+          song_id: songId,
+          artist_id: artistId,
+          artist_role: index === 0 ? "primary" : "featured"
+        },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+    console.log(`Đã cập nhật song_artists cho songs/${songId}:`, {
       artistIds: targetIds,
       artistNames: targetNames,
-      artistName: patch.artistName,
+      artistName: targetNames.join(", ")
     });
     process.exit(0);
   }
 
   if (command === "add-playlists") {
     const batch = db.batch();
+    const nowTs = admin.firestore.FieldValue.serverTimestamp();
     for (const plId of inputIds) {
       const plRef = db.collection("playlists").doc(plId);
       const plSnap = await plRef.get();
       if (!plSnap.exists) {
         throw new Error(`Không tìm thấy playlist playlists/${plId} trên Firestore.`);
       }
-      batch.update(plRef, {
-        songIds: admin.firestore.FieldValue.arrayUnion(songId),
-      });
+      const existingPlSongs = await db.collection("playlist_songs").where("playlist_id", "==", plId).get();
+      const alreadyLinked = existingPlSongs.docs.some(
+        (d) => String(d.data()?.song_id || "").trim() === songId
+      );
+      if (!alreadyLinked) {
+        let nextPos = 0;
+        for (const psDoc of existingPlSongs.docs) {
+          const p = psDoc.data()?.position;
+          if (typeof p === "number" && p >= nextPos) nextPos = p + 1;
+        }
+        batch.set(
+          db.collection("playlist_songs").doc(`${plId}__${songId}`),
+          {
+            playlist_id: plId,
+            song_id: songId,
+            position: nextPos,
+            added_by: "demo_admin_01",
+            added_at: nowTs
+          },
+          { merge: true }
+        );
+      }
+      batch.set(plRef, { updated_at: nowTs }, { merge: true });
     }
-    batch.update(songRef, {
-      playlistIds: admin.firestore.FieldValue.arrayUnion(...inputIds),
-    });
     await batch.commit();
     console.log(
-      `Đã đồng bộ songs/${songId} vào các playlist: ${inputIds.join(", ")}`
+      `Đã đồng bộ playlist_songs cho songs/${songId} vào các playlist: ${inputIds.join(", ")}`
     );
     process.exit(0);
   }

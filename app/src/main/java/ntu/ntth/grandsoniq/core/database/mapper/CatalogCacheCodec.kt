@@ -3,10 +3,12 @@ package ntu.ntth.grandsoniq.core.database.mapper
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.mapToAlbum
 import ntu.ntth.grandsoniq.core.network.mapToArtist
 import ntu.ntth.grandsoniq.core.network.mapToPlaylist
+import ntu.ntth.grandsoniq.core.network.mapToPublisher
 import ntu.ntth.grandsoniq.core.network.mapToSong
 
 internal object CatalogCacheCodec {
@@ -15,14 +17,34 @@ internal object CatalogCacheCodec {
 
     fun decodeSongs(json: String): List<Song> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToSong(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) {
+            null
+        } else {
+            val base = mapToSong(id, map)
+            val pub = decodeNestedPublisher(map["publisher"])
+            if (pub != null) base.copy(publisher = pub) else base
+        }
     }
 
     fun encodeAlbums(albums: List<Album>): String = SimpleJson.stringify(albums.map { it.toCacheMap() })
 
     fun decodeAlbums(json: String): List<Album> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToAlbum(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) {
+            null
+        } else {
+            val base = mapToAlbum(id, map)
+            val pub = decodeNestedPublisher(map["publisher"])
+            if (pub != null) base.copy(publisher = pub) else base
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun decodeNestedPublisher(raw: Any?): Publisher? {
+        val map = raw as? Map<String, Any?> ?: return null
+        val id = (map["id"] as? String).orEmpty()
+        if (id.isBlank() && (map["name"] as? String).isNullOrBlank()) return null
+        return mapToPublisher(id, map)
     }
 
     fun encodeArtists(artists: List<Artist>): String = SimpleJson.stringify(artists.map { it.toCacheMap() })
@@ -97,7 +119,11 @@ internal object CatalogCacheCodec {
         "lyrics" to lyrics,
         "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,
-        "createdAt" to createdAt
+        "createdAt" to createdAt,
+        "trackNumber" to trackNumber,
+        "publisherId" to publisherId,
+        "moderationStatus" to moderationStatus,
+        "publisher" to publisher?.toCacheMap()
     )
 
     private fun Album.toCacheMap(): Map<String, Any?> = mapOf(
@@ -108,7 +134,11 @@ internal object CatalogCacheCodec {
         "artistName" to artistName,
         "coverUrl" to coverUrl,
         "songIds" to songIds,
-        "releaseDate" to releaseDate
+        "releaseDate" to releaseDate,
+        "publisherId" to publisherId,
+        "moderationStatus" to moderationStatus,
+        "createdAt" to createdAt,
+        "publisher" to publisher?.toCacheMap()
     )
 
     private fun Artist.toCacheMap(): Map<String, Any?> = mapOf(
@@ -119,7 +149,18 @@ internal object CatalogCacheCodec {
         "coverUrl" to coverUrl,
         "bio" to bio,
         "followerCount" to followerCount,
-        "isVerified" to isVerified
+        "isVerified" to isVerified,
+        "updatedAt" to updatedAt
+    )
+
+    private fun Publisher.toCacheMap(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "name" to name,
+        "representative_uid" to representativeUid,
+        "logo_url" to logoUrl,
+        "is_verified" to isVerified,
+        "status" to status,
+        "created_at" to createdAt
     )
 
     private fun Playlist.toCacheMap(): Map<String, Any?> = mapOf(

@@ -111,6 +111,16 @@ class GrandSoniqApp : Application() {
                     dataSaverEnabled = dataSaver
                 )
             }
+            settingsRepository.syncFromCloud()
+            runCatching { settingsRepository.audioQuality.first() }.getOrNull()?.let { syncedQuality ->
+                if (syncedQuality != quality) {
+                    playbackController.setAudioQuality(syncedQuality)
+                }
+            }
+            val syncedDataSaver = runCatching { settingsRepository.dataSaver.first() }.getOrDefault(dataSaver)
+            if (syncedDataSaver != dataSaver) {
+                playbackController.setDataSaverEnabled(syncedDataSaver)
+            }
             if (prefs != null) {
                 audioEngineHost.equalizerController.restorePreferences(
                     enabled = prefs.equalizerEnabled,

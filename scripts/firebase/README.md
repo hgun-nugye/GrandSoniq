@@ -1,11 +1,11 @@
 # Công cụ nạp & đồng bộ dữ liệu nhạc GrandSoniq
 
-Thư mục này chứa bộ script Node.js giúp nhóm đưa nhạc lên **Cloudinary + Firebase Firestore** và quản lý quan hệ nhiều-nhiều (`songs <-> artists`, `songs <-> playlists`) đồng bộ với app Android:
+Thư mục này chứa bộ script Node.js giúp nhóm đưa nhạc lên **Cloudinary + Firebase Firestore (schema 31 bảng 3NF)** và quản lý quan hệ nhiều-nhiều (`song_artists`, `song_audio_tiers`, `playlist_songs`) đồng bộ với app Android:
 
-1. **`auto-upload.js`:** Thả từng file audio đặt đúng hậu tố chất lượng (`[128].mp3`, `[320].mp3`, `.flac` / `[lossless].flac`) (+ ảnh `.jpg`/`.png`/`.webp` và lời `.lrc` theo tên gốc, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag, `duration` & `replayGainDb`, tự tách nhiều nghệ sĩ (`artistIds`, `artistNames`), tìm bù ảnh/lời karaoke, chỉ upload đúng những chất lượng có mặt trong `inbox/` lên Cloudinary, đẩy lên Firestore (`audioUrl` + `audioUrls.{normal,high,lossless}`, đồng bộ 2 chiều `playlists.songIds <-> songs.playlistIds`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
-2. **`seed.js`:** Nạp toàn bộ dữ liệu trong `data.json` + lời `.lrc` trong `lyrics/` lên Firestore (không cần Cloudinary key), tự chuẩn hóa schema `artistIds`/`artistNames` và đồng bộ 2 chiều `playlistIds <-> songIds`.
-3. **`link_song_relations.js`:** Gắn nhanh nhiều nghệ sĩ hoặc nhiều playlist cho một bài hát đã có sẵn trên Firestore (`set-artists`, `add-artists`, `add-playlists`).
-4. **`migrate_many_to_many.js`:** Chuẩn hóa dữ liệu Firestore cũ (`artistId` -> `artistIds`/`artistNames` và đồng bộ 2 chiều `songs.playlistIds <-> playlists.songIds`).
+1. **`auto-upload.js`:** Thả từng file audio đặt đúng hậu tố chất lượng (`[128].mp3`, `[320].mp3`, `.flac` / `[lossless].flac`) (+ ảnh `.jpg`/`.png`/`.webp` và lời `.lrc` theo tên gốc, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag & `duration_ms`, tự tách nhiều nghệ sĩ vào `song_artists`, tìm bù ảnh/lời karaoke, chỉ upload đúng những chất lượng có mặt trong `inbox/` lên Cloudinary, đẩy lên Firestore 3NF (`songs`, `song_artists`, `song_audio_tiers`, `albums`, `artists`, `genres`, `playlists`, `playlist_songs`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
+2. **`seed.js`:** Nạp toàn bộ dữ liệu trong `data.json` + lời `.lrc` trong `lyrics/` lên Firestore chuẩn 31 bảng (`songs`, `song_artists`, `song_audio_tiers`, `playlist_songs`, `users`, `user_settings`, `listening_rooms`, `room_members`, `room_queue`, `subscriptions`).
+3. **`link_song_relations.js`:** Gắn nhanh nhiều nghệ sĩ (`song_artists`) hoặc nhiều playlist (`playlist_songs`) cho một bài hát đã có sẵn trên Firestore (`set-artists`, `add-artists`, `add-playlists`).
+4. **`notify_releases.js`:** Gửi thông báo FCM phát hành mới tới follower thông qua `user_following_artists`, `user_settings.notif_new_releases` và `user_devices` (tự xóa `user_devices` khi gặp token hết hạn).
 
 ---
 
@@ -91,6 +91,8 @@ npm run upload                # Hoặc: node auto-upload.js (Cloudinary + Firest
 
 **Cờ (flag) bổ sung:**
 - `--dry-run`: Xem trước danh sách bài/nghệ sĩ/playlist sẽ xử lý mà không upload hay ghi Firestore.
+- `--publisher=<id>`: Gán `publisher_id` cho bài hát & album (mặc định `pub_grandsoniq`).
+- `--submitted-by=<uid>`: Gán `submitted_by_uid` / `reviewed_by` / `owner_id` mặc định (mặc định `demo_admin_01`).
 - `--with-albums`: Cho phép dùng tag `album` hợp lệ trong file `.mp3` để tự tạo album ngay cả khi không để trong `_albums/`.
 - `--no-album`: Bỏ qua mọi gắn kết album (`albumId = ""`).
 - `--keep`: Giữ nguyên file trong `inbox/` thay vì chuyển sang `uploaded/`.

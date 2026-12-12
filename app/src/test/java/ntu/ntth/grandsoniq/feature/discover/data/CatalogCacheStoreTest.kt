@@ -10,6 +10,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,6 +43,13 @@ class CatalogCacheStoreTest {
         val store = CatalogCacheStore(dao)
         assertNull(store.readHomeSnapshot())
 
+        val publisher = Publisher(
+            id = "pub_sony",
+            name = "Sony Music Entertainment",
+            logoUrl = "https://cdn.example/sony.png",
+            isVerified = true,
+            status = "active"
+        )
         val song = Song(
             id = "s_1",
             title = "Để Mị Nói \"Cho\" Mà Nghe",
@@ -62,7 +70,11 @@ class CatalogCacheStoreTest {
             duration = 215_000L,
             playCount = 12_500L,
             isPremium = true,
-            createdAt = 1_700_000_000_000L
+            createdAt = 1_700_000_000_000L,
+            trackNumber = 3,
+            publisherId = "pub_sony",
+            publisher = publisher,
+            moderationStatus = "approved"
         )
         val album = Album(
             id = "alb_1",
@@ -70,13 +82,17 @@ class CatalogCacheStoreTest {
             artistId = "art_1",
             artistName = "Hoàng Thùy Linh",
             songIds = listOf("s_1"),
-            releaseDate = 1_650_000_000_000L
+            releaseDate = 1_650_000_000_000L,
+            publisherId = "pub_sony",
+            publisher = publisher,
+            moderationStatus = "approved"
         )
         val artist = Artist(
             id = "art_1",
             name = "Hoàng Thùy Linh",
             followerCount = 99_000L,
-            isVerified = true
+            isVerified = true,
+            updatedAt = 1_700_000_050_000L
         )
         val playlist = Playlist(
             id = "pl_1",

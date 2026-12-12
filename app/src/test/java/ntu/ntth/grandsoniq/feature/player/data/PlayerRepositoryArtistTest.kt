@@ -72,4 +72,50 @@ class PlayerRepositoryArtistTest {
         assertEquals("", nameOnlyMerged[1].id)
         assertEquals("Phương Ly", nameOnlyMerged[1].name)
     }
+
+    @Test
+    fun `scoreSimilarSongs prioritizes genreId artistIds and albumId while excluding played tracks`() {
+        val seed = Song(
+            id = "s_seed",
+            genreID = "ballad",
+            artistIds = listOf("art_1"),
+            albumId = "alb_1"
+        )
+        val bestMatch = Song(
+            id = "s_best",
+            genreID = "ballad",
+            artistIds = listOf("art_1"),
+            albumId = "alb_1",
+            playCount = 100L
+        )
+        val genreArtistMatch = Song(
+            id = "s_mid",
+            genreID = "ballad",
+            artistIds = listOf("art_1"),
+            albumId = "alb_other",
+            playCount = 999L
+        )
+        val genreOnly = Song(
+            id = "s_low",
+            genreID = "ballad",
+            artistIds = listOf("art_2"),
+            playCount = 5_000L
+        )
+        val excluded = Song(
+            id = "s_excluded",
+            genreID = "ballad",
+            artistIds = listOf("art_1"),
+            albumId = "alb_1",
+            playCount = 10_000L
+        )
+
+        val ranked = PlayerRepositoryImpl.scoreSimilarSongs(
+            seedSong = seed,
+            pool = listOf(seed, genreOnly, excluded, genreArtistMatch, bestMatch),
+            excludeIds = setOf("s_excluded"),
+            limit = 5
+        )
+
+        assertEquals(listOf("s_best", "s_mid", "s_low"), ranked.map { it.id })
+    }
 }

@@ -82,6 +82,26 @@ class UserPreferences @Inject constructor(
         }
     }
 
+    suspend fun applyCloudUserSettings(
+        audioQuality: String,
+        wifiOnlyDownload: Boolean,
+        dataSaver: Boolean,
+        notifAccountSecurity: Boolean,
+        notifNewReleases: Boolean,
+        notifPremiumUpdates: Boolean,
+        notifSystemAnnouncements: Boolean
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUDIO_QUALITY] = audioQuality
+            prefs[KEY_WIFI_ONLY_DOWNLOAD] = wifiOnlyDownload
+            prefs[KEY_DATA_SAVER] = dataSaver
+            prefs[KEY_NOTIF_ACCOUNT_SECURITY] = notifAccountSecurity
+            prefs[KEY_NOTIF_NEW_RELEASES] = notifNewReleases
+            prefs[KEY_NOTIF_PREMIUM] = notifPremiumUpdates
+            prefs[KEY_NOTIF_SYSTEM] = notifSystemAnnouncements
+        }
+    }
+
     suspend fun setLocalMusicPermissionDenied(denied: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_LOCAL_MUSIC_PERMISSION_DENIED] = denied

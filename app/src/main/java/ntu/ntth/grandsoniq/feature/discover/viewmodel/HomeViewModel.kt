@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -41,12 +43,26 @@ internal class HomeViewModel @Inject constructor(
         reload()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observePersonalization() {
         viewModelScope.launch {
+            val remoteSignalsFlow = authRepository.observeCurrentUser()
+                .map { it?.uid.orEmpty() }
+                .distinctUntilChanged()
+                .mapLatest { uid ->
+                    if (uid.isBlank()) {
+                        ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot()
+                    } else {
+                        repository.loadUserPersonalizationSignals(uid)
+                    }
+                }
+                .catch { emit(ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot()) }
+
             combine(
                 authRepository.observeCurrentUser().catch { emit(null) },
+                remoteSignalsFlow,
                 musicDnaRepository.observeWeeklyMusicDna().catch { emit(musicDnaRepository.loadWeeklyMusicDna()) }
-            ) { user, dna ->
+            ) { user, remoteSignals, dna ->
                 val weeklyArtistPlays = dna.topArtists
                     .filter { it.artistId.isNotBlank() && it.playCount > 0 }
                     .associate { it.artistId to it.playCount }
@@ -57,11 +73,24 @@ internal class HomeViewModel @Inject constructor(
                     .filter { it.song.id.isNotBlank() && it.playCount > 0 }
                     .associate { it.song.id to it.playCount }
 
+                val preferredArtists = (remoteSignals.followingArtistIds + user?.preferredArtistIds.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val favSongs = (remoteSignals.favoriteSongIds + user?.favoriteSongIds.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val recentSongs = (remoteSignals.recentSongIds + user?.recentSongIds.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val savedAlbums = (remoteSignals.savedAlbumIds + user?.savedAlbumIds.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .toSet()
+
                 HomePersonalizationSignals(
-                    preferredArtistIds = user?.preferredArtistIds?.toSet().orEmpty(),
-                    favoriteSongIds = user?.favoriteSongIds?.toSet().orEmpty(),
-                    recentSongIds = user?.recentSongIds.orEmpty(),
-                    savedAlbumIds = user?.savedAlbumIds?.toSet().orEmpty(),
+                    preferredArtistIds = preferredArtists,
+                    favoriteSongIds = favSongs,
+                    recentSongIds = recentSongs,
+                    savedAlbumIds = savedAlbums,
                     weeklyArtistPlayCounts = weeklyArtistPlays,
                     weeklyGenrePlayCounts = weeklyGenrePlays,
                     weeklySongPlayCounts = weeklySongPlays

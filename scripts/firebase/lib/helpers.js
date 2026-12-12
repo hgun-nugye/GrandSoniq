@@ -690,6 +690,54 @@ function toTimestamp(value, fallbackMs = Date.now()) {
   return admin.firestore.Timestamp.fromMillis(fallbackMs);
 }
 
+function toReleaseDateString(value, fallbackMs = Date.now()) {
+  if (typeof value === "string" && value.trim()) {
+    const clean = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+      return clean.slice(0, 10);
+    }
+    const parsed = Date.parse(clean);
+    if (!Number.isNaN(parsed)) {
+      return new Date(parsed).toISOString().slice(0, 10);
+    }
+  }
+  if (value instanceof admin.firestore.Timestamp) {
+    return value.toDate().toISOString().slice(0, 10);
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value).toISOString().slice(0, 10);
+  }
+  return new Date(fallbackMs).toISOString().slice(0, 10);
+}
+
+const AUDIO_TIER_META = {
+  normal: { bitrate_kbps: 128 },
+  high: { bitrate_kbps: 320 },
+  lossless: { bitrate_kbps: 1411 }
+};
+
+function resolveAudioTierUrls(raw = {}) {
+  const rawAudioUrls = raw.audioUrls || raw.audio_urls || {};
+  const scopedNormal = String(rawAudioUrls.normal || "").trim();
+  const scopedHigh = String(rawAudioUrls.high || "").trim();
+  const scopedLossless = String(rawAudioUrls.lossless || "").trim();
+  const hasScopedUrls = Boolean(scopedNormal || scopedHigh || scopedLossless);
+  const fallbackUrl = String(raw.audioUrl || raw.audio_url || "").trim();
+  if (hasScopedUrls) {
+    return {
+      normal: scopedNormal,
+      high: scopedHigh,
+      lossless: scopedLossless
+    };
+  }
+  const isLegacyLosslessOnly = /\.(flac|wav)(?:$|[?#])/i.test(fallbackUrl);
+  return {
+    normal: "",
+    high: isLegacyLosslessOnly ? "" : fallbackUrl,
+    lossless: isLegacyLosslessOnly ? fallbackUrl : ""
+  };
+}
+
 function buildGenreDoc(raw) {
   const genre = normalizeGenre(raw.name || raw.id);
   const id = raw.id || genre.id;
@@ -701,20 +749,27 @@ function buildGenreDoc(raw) {
   };
 }
 
-function buildArtistDoc(raw) {
+function buildArtistDoc(raw, fallbackMs = Date.now()) {
   const name = String(raw.name || "Nghệ sĩ").trim();
   const id = raw.id || `art_${slugify(name)}`;
+  const avatarUrl = raw.avatar_url ?? raw.avatarUrl ?? "";
+  const coverUrl = raw.cover_url ?? raw.coverUrl ?? avatarUrl ?? "";
+  const isVerified =
+    raw.is_verified !== undefined
+      ? Boolean(raw.is_verified)
+      : raw.isVerified !== undefined
+        ? Boolean(raw.isVerified)
+        : true;
   return {
     id,
     data: {
       id,
       name,
-      nameLowercase: String(raw.nameLowercase || name).toLowerCase(),
-      avatarUrl: raw.avatarUrl || "",
-      coverUrl: raw.coverUrl || raw.avatarUrl || "",
       bio: raw.bio || `Hồ sơ nghệ sĩ ${name}.`,
-      followerCount: typeof raw.followerCount === "number" ? raw.followerCount : 1000,
-      isVerified: raw.isVerified !== undefined ? Boolean(raw.isVerified) : true
+      avatar_url: avatarUrl,
+      cover_url: coverUrl,
+      is_verified: isVerified,
+      updated_at: toTimestamp(raw.updated_at ?? raw.updatedAt, fallbackMs)
     }
   };
 }
@@ -723,26 +778,35 @@ function buildAlbumDoc(raw, fallbackMs = Date.now()) {
   const title = String(raw.title || "Single").trim();
   const hasArtist = Boolean(
     String(raw.artistName || "").trim() ||
-      String(raw.artistId || "").trim() ||
+      String(raw.artist_id || raw.artistId || "").trim() ||
       (Array.isArray(raw.artistNames) && raw.artistNames.length > 0) ||
       (Array.isArray(raw.artistIds) && raw.artistIds.length > 0)
   );
   const artistMeta = hasArtist ? resolveSongArtists(raw) : null;
   const artistName = artistMeta ? artistMeta.artistName : "";
-  const artistId = raw.artistId || (artistMeta ? artistMeta.primaryArtistId : "");
-  const primaryArtistSlug = artistMeta ? slugify(artistMeta.artistNames[0] || artistName) : "";
+  const artistId = raw.artist_id || raw.artistId || (artistMeta ? artistMeta.primaryArtistId : "");
+  const primaryArtistSlug = artistMeta
+    ? slugify(artistMeta.artistNames[0] || artistName)
+    : artistId.replace(/^art_/, "");
   const id = raw.id || `alb_${slugify(title)}${primaryArtistSlug ? `_${primaryArtistSlug}` : ""}`;
+  const submittedByUid = raw.submitted_by_uid || raw.submittedByUid || "demo_admin_01";
+  const createdAtTs = toTimestamp(raw.created_at ?? raw.createdAt, fallbackMs);
+
   return {
     id,
     data: {
       id,
       title,
-      titleLowercase: String(raw.titleLowercase || title).toLowerCase(),
-      artistId,
-      artistName,
-      coverUrl: raw.coverUrl || "",
-      songIds: uniqueStrings(raw.songIds),
-      releaseDate: toTimestamp(raw.releaseDate, fallbackMs)
+      artist_id: artistId,
+      publisher_id: raw.publisher_id ?? raw.publisherId ?? "pub_grandsoniq",
+      cover_url: raw.cover_url ?? raw.coverUrl ?? "",
+      release_date: toReleaseDateString(raw.release_date ?? raw.releaseDate, fallbackMs),
+      moderation_status: raw.moderation_status || "approved",
+      submitted_by_uid: submittedByUid,
+      reviewed_by: raw.reviewed_by !== undefined ? raw.reviewed_by : submittedByUid,
+      reviewed_at: raw.reviewed_at ? toTimestamp(raw.reviewed_at, fallbackMs) : createdAtTs,
+      review_note: raw.review_note || "",
+      created_at: createdAtTs
     }
   };
 }
@@ -751,107 +815,185 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
   const title = String(raw.title || "Bài hát").trim();
   const artistMeta = resolveSongArtists(raw);
   const id = raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
-  const genreInfo = normalizeGenre(raw.genre || raw.genreId || "V-Pop");
-  const rawAudioUrls = raw.audioUrls || {};
-  const scopedNormal = String(rawAudioUrls.normal || "").trim();
-  const scopedHigh = String(rawAudioUrls.high || "").trim();
-  const scopedLossless = String(rawAudioUrls.lossless || "").trim();
-  const hasScopedUrls = Boolean(scopedNormal || scopedHigh || scopedLossless);
-  const audioUrl = String(
-    raw.audioUrl || scopedHigh || scopedNormal || scopedLossless || ""
-  ).trim();
-  const isLegacyLosslessOnly = /\.(flac|wav)(?:$|[?#])/i.test(audioUrl);
-  const resolvedAudioUrls = hasScopedUrls
-    ? {
-        normal: scopedNormal,
-        high: scopedHigh,
-        lossless: scopedLossless
-      }
-    : {
-        normal: "",
-        high: isLegacyLosslessOnly ? "" : audioUrl,
-        lossless: isLegacyLosslessOnly ? audioUrl : ""
-      };
+  const genreInfo = normalizeGenre(raw.genre || raw.genre_id || raw.genreId || "V-Pop");
   const lyrics = resolveLyricsContent({ ...raw, id }, baseDir);
-  const replayGainDb =
-    typeof raw.replayGainDb === "number" && Number.isFinite(raw.replayGainDb)
-      ? Number(raw.replayGainDb.toFixed(2))
-      : null;
+  const rawTrack = Number(raw.track_number ?? raw.trackNumber);
+  const trackNumber = Number.isFinite(rawTrack) && rawTrack > 0 ? Math.round(rawTrack) : 1;
+  const rawDuration = raw.duration_ms ?? raw.duration;
+  const rawPlayCount = raw.play_count ?? raw.playCount;
+  const submittedByUid = raw.submitted_by_uid || raw.submittedByUid || "demo_admin_01";
+  const createdAtTs = toTimestamp(raw.created_at ?? raw.createdAt, fallbackMs);
 
   return {
     id,
     data: {
       id,
       title,
-      titleLowercase: String(raw.titleLowercase || title).toLowerCase(),
-      artistIds: artistMeta.artistIds,
-      artistNames: artistMeta.artistNames,
-      artistName: artistMeta.artistName,
-      albumId: raw.albumId || "",
-      playlistIds: uniqueStrings(raw.playlistIds),
-      genre: raw.genre || genreInfo.name,
-      genreId: raw.genreId || genreInfo.id,
-      mood: raw.mood || "Chill",
-      audioUrl,
-      audioUrls: resolvedAudioUrls,
-      coverUrl: raw.coverUrl || "",
-      mvUrl: raw.mvUrl || "",
-      shortVideoUrl: raw.shortVideoUrl || "",
-      duration: typeof raw.duration === "number" ? Math.round(raw.duration) : 0,
-      playCount: typeof raw.playCount === "number" ? raw.playCount : 0,
+      genre_id: raw.genre_id || raw.genreId || genreInfo.id,
+      album_id: raw.album_id ?? raw.albumId ?? "",
+      track_number: trackNumber,
+      publisher_id: raw.publisher_id ?? raw.publisherId ?? "pub_grandsoniq",
+      cover_url: raw.cover_url ?? raw.coverUrl ?? "",
+      duration_ms: typeof rawDuration === "number" ? Math.round(rawDuration) : 0,
+      play_count: typeof rawPlayCount === "number" ? rawPlayCount : 0,
       lyrics,
-      ...(replayGainDb !== null ? { replayGainDb } : {}),
-      isPremium: Boolean(raw.isPremium),
-      createdAt: toTimestamp(raw.createdAt, fallbackMs)
+      is_premium: Boolean(raw.is_premium ?? raw.isPremium),
+      moderation_status: raw.moderation_status || "approved",
+      submitted_by_uid: submittedByUid,
+      reviewed_by: raw.reviewed_by !== undefined ? raw.reviewed_by : submittedByUid,
+      reviewed_at: raw.reviewed_at ? toTimestamp(raw.reviewed_at, fallbackMs) : createdAtTs,
+      review_note: raw.review_note || "",
+      created_at: createdAtTs
     }
   };
+}
+
+function buildSongArtistDocs(raw, songIdOverride = "") {
+  const title = String(raw.title || "Bài hát").trim();
+  const artistMeta = resolveSongArtists(raw);
+  const songId = songIdOverride || raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
+  return artistMeta.artistIds.map((artistId, index) => ({
+    id: `${songId}__${artistId}`,
+    data: {
+      song_id: songId,
+      artist_id: artistId,
+      artist_role: index === 0 ? "primary" : "featured"
+    }
+  }));
+}
+
+function buildSongAudioTierDocs(raw, songIdOverride = "") {
+  const title = String(raw.title || "Bài hát").trim();
+  const artistMeta = resolveSongArtists(raw);
+  const songId = songIdOverride || raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
+  const urls = resolveAudioTierUrls(raw);
+  const isSongPremium = Boolean(raw.is_premium ?? raw.isPremium);
+
+  return ["normal", "high", "lossless"]
+    .filter((tier) => Boolean(urls[tier]))
+    .map((tier) => ({
+      id: `${songId}__${tier}`,
+      data: {
+        song_id: songId,
+        quality_tier: tier,
+        audio_url: urls[tier],
+        bitrate_kbps: AUDIO_TIER_META[tier].bitrate_kbps,
+        requires_premium: tier === "lossless" || isSongPremium
+      }
+    }));
+}
+
+function normalizeOwnerId(rawOwnerId) {
+  const clean = String(rawOwnerId || "").trim();
+  if (!clean || clean === "system" || clean === "user_demo_01") return "demo_admin_01";
+  return clean;
 }
 
 function buildPlaylistDoc(raw, fallbackMs = Date.now()) {
   const name = String(raw.name || "Playlist mới").trim();
   const id = raw.id || `pl_${slugify(name)}`;
+  const ownerId = normalizeOwnerId(raw.owner_id ?? raw.ownerId);
+  const lastEditedBy = String(raw.last_edited_by ?? raw.lastEditedBy ?? "").trim() || ownerId;
+  const createdAtTs = toTimestamp(raw.created_at ?? raw.createdAt, fallbackMs);
+
   return {
     id,
     data: {
       id,
       name,
       description: raw.description || `Tuyển chọn ${name}.`,
-      ownerId: raw.ownerId || "system",
-      ownerName: raw.ownerName || "GrandSoniq",
-      coverUrl: raw.coverUrl || "",
-      category: raw.category || "mood",
-      songIds: Array.isArray(raw.songIds) ? raw.songIds : [],
-      isPublic: raw.isPublic !== undefined ? Boolean(raw.isPublic) : true,
-      isCollaborative: Boolean(raw.isCollaborative),
-      collaboratorIds: Array.isArray(raw.collaboratorIds) ? raw.collaboratorIds : [],
-      createdAt: toTimestamp(raw.createdAt, fallbackMs)
+      owner_id: ownerId,
+      cover_url: raw.cover_url ?? raw.coverUrl ?? "",
+      is_public:
+        raw.is_public !== undefined
+          ? Boolean(raw.is_public)
+          : raw.isPublic !== undefined
+            ? Boolean(raw.isPublic)
+            : true,
+      is_collaborative: Boolean(raw.is_collaborative ?? raw.isCollaborative),
+      last_edited_by: lastEditedBy,
+      created_at: createdAtTs,
+      updated_at: toTimestamp(raw.updated_at ?? raw.updatedAt, fallbackMs)
     }
   };
 }
 
+function buildPlaylistSongDocs(
+  raw,
+  playlistIdOverride = "",
+  addedByOverride = "demo_admin_01",
+  fallbackMs = Date.now()
+) {
+  const name = String(raw.name || "Playlist mới").trim();
+  const playlistId = playlistIdOverride || raw.id || `pl_${slugify(name)}`;
+  const songIds = uniqueStrings(raw.songIds || raw.song_ids);
+  const addedBy = String(raw.added_by ?? raw.owner_id ?? raw.ownerId ?? addedByOverride).trim() || "demo_admin_01";
+  const addedAtTs = toTimestamp(raw.added_at ?? raw.created_at ?? raw.createdAt, fallbackMs);
+
+  return songIds.map((songId, index) => ({
+    id: `${playlistId}__${songId}`,
+    data: {
+      playlist_id: playlistId,
+      song_id: songId,
+      position: index,
+      added_by: addedBy,
+      added_at: addedAtTs
+    }
+  }));
+}
+
 function buildUserDoc(raw, fallbackMs = Date.now()) {
   const uid = raw.uid || "user_demo_01";
-  const settings = raw.settings || {};
+  const isPremium = Boolean(raw.is_premium ?? raw.isPremium);
+  const createdAtTs = toTimestamp(raw.created_at ?? raw.createdAt, fallbackMs);
+
   return {
     id: uid,
     data: {
       uid,
-      displayName: raw.displayName || "Nguyễn Văn A",
+      display_name: raw.display_name ?? raw.displayName ?? "Nguyễn Văn A",
       email: raw.email || "demo@grandsoniq.app",
-      avatarUrl: raw.avatarUrl || "",
-      favoriteSongIds: Array.isArray(raw.favoriteSongIds) ? raw.favoriteSongIds : [],
-      recentSongIds: Array.isArray(raw.recentSongIds) ? raw.recentSongIds : [],
-      followingArtistIds: Array.isArray(raw.followingArtistIds) ? raw.followingArtistIds : [],
-      followingUserIds: Array.isArray(raw.followingUserIds) ? raw.followingUserIds : [],
-      savedAlbumIds: Array.isArray(raw.savedAlbumIds) ? raw.savedAlbumIds : [],
-      isPremium: Boolean(raw.isPremium),
-      premiumUntil: raw.premiumUntil || null,
-      settings: {
-        audioQuality: settings.audioQuality || "high",
-        wifiOnlyDownload: settings.wifiOnlyDownload !== undefined ? Boolean(settings.wifiOnlyDownload) : true,
-        dataSaver: Boolean(settings.dataSaver)
-      },
-      createdAt: toTimestamp(raw.createdAt, fallbackMs)
+      email_verified: Boolean(raw.email_verified ?? raw.emailVerified ?? true),
+      email_verified_at: toTimestamp(raw.email_verified_at ?? raw.created_at ?? raw.createdAt, fallbackMs),
+      avatar_url: raw.avatar_url ?? raw.avatarUrl ?? "",
+      gender: raw.gender ?? null,
+      birth_date: raw.birth_date ?? null,
+      onboarding_status: raw.onboarding_status || "completed",
+      listening_tier: raw.listening_tier || (isPremium ? "premium" : "free"),
+      premium_activated_at: isPremium ? toTimestamp(raw.premium_activated_at ?? raw.createdAt, fallbackMs) : null,
+      premium_until: raw.premium_until ?? raw.premiumUntil ?? null,
+      account_status: raw.account_status || "active",
+      lock_reason: null,
+      locked_at: null,
+      created_at: createdAtTs
+    }
+  };
+}
+
+function buildUserSettingsDoc(raw, uidOverride = "", fallbackMs = Date.now()) {
+  const uid = uidOverride || raw.user_id || raw.uid || "user_demo_01";
+  const settings = raw.settings || raw || {};
+  return {
+    id: uid,
+    data: {
+      user_id: uid,
+      audio_quality: settings.audio_quality || settings.audioQuality || "high",
+      wifi_only_download:
+        settings.wifi_only_download !== undefined
+          ? Boolean(settings.wifi_only_download)
+          : settings.wifiOnlyDownload !== undefined
+            ? Boolean(settings.wifiOnlyDownload)
+            : true,
+      data_saver: Boolean(settings.data_saver ?? settings.dataSaver ?? false),
+      notif_account_security:
+        settings.notif_account_security !== undefined ? Boolean(settings.notif_account_security) : true,
+      notif_new_releases:
+        settings.notif_new_releases !== undefined ? Boolean(settings.notif_new_releases) : true,
+      notif_premium_updates:
+        settings.notif_premium_updates !== undefined ? Boolean(settings.notif_premium_updates) : true,
+      notif_system_announcements:
+        settings.notif_system_announcements !== undefined ? Boolean(settings.notif_system_announcements) : true,
+      updated_at: toTimestamp(settings.updated_at, fallbackMs)
     }
   };
 }
@@ -923,12 +1065,18 @@ module.exports = {
   parsePlaylistListContent,
   resolvePlaylistSongIds,
   resolveLyricsContent,
+  resolveAudioTierUrls,
+  toReleaseDateString,
   buildGenreDoc,
   buildArtistDoc,
   buildAlbumDoc,
   buildSongDoc,
+  buildSongArtistDocs,
+  buildSongAudioTierDocs,
   buildPlaylistDoc,
+  buildPlaylistSongDocs,
   buildUserDoc,
+  buildUserSettingsDoc,
   findServiceAccountPath,
   initFirestore
 };

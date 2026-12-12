@@ -23,7 +23,10 @@ const {
   buildArtistDoc,
   buildAlbumDoc,
   buildSongDoc,
+  buildSongArtistDocs,
+  buildSongAudioTierDocs,
   buildPlaylistDoc,
+  buildPlaylistSongDocs,
   initFirestore
 } = require("./lib/helpers");
 const { notifyNewSongData, notifyNewAlbumData } = require("./lib/releaseNotifier");
@@ -272,12 +275,26 @@ async function fetchSyncedLyricsFromLrclib(title, artistNames) {
 
 function upsertArtistJsonPreserveExisting(list, entry) {
   const idx = list.findIndex((item) => item.id === entry.doc.id);
+  const avatarUrl = entry.doc.data.avatar_url || "";
+  const coverUrl = entry.doc.data.cover_url || "";
   if (idx < 0) {
-    list.push(entry.doc.data);
+    list.push({
+      id: entry.doc.id,
+      name: entry.doc.data.name,
+      nameLowercase: entry.doc.data.name.toLowerCase(),
+      avatarUrl,
+      coverUrl,
+      bio: entry.doc.data.bio,
+      isVerified: entry.doc.data.is_verified
+    });
     return;
   }
   const prev = list[idx];
-  const next = { ...prev, name: entry.doc.data.name, nameLowercase: entry.doc.data.nameLowercase };
+  const next = {
+    ...prev,
+    name: entry.doc.data.name,
+    nameLowercase: entry.doc.data.name.toLowerCase()
+  };
   if (entry.hasAvatar || (!prev.avatarUrl && entry.avatarUrl)) {
     next.avatarUrl = entry.avatarUrl;
   }
@@ -350,6 +367,34 @@ function readCombinedPlaylistSpec(listPaths) {
   return combined;
 }
 
+function getArgValue(args, flag) {
+  const eqPrefix = `${flag}=`;
+  for (let i = 0; i < args.length; i += 1) {
+    const current = args[i];
+    if (current.startsWith(eqPrefix)) {
+      return current.slice(eqPrefix.length).trim();
+    }
+    if (current === flag && i + 1 < args.length && !args[i + 1].startsWith("--")) {
+      return args[i + 1].trim();
+    }
+  }
+  return "";
+}
+
+function findServiceAccountArg(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const current = args[i];
+    if (current.startsWith("--")) {
+      if (!current.includes("=") && (current === "--publisher" || current === "--submitted-by") && i + 1 < args.length) {
+        i += 1;
+      }
+      continue;
+    }
+    return current;
+  }
+  return undefined;
+}
+
 async function run() {
   const args = process.argv.slice(2);
   const isDryRun = args.includes("--dry-run");
@@ -362,13 +407,15 @@ async function run() {
   const noFfmpegMode = args.includes("--no-ffmpeg") || args.includes("--cloudinary-eager");
   const forceNotify = args.includes("--notify");
   const noNotify = args.includes("--no-notify");
+  const publisherId = getArgValue(args, "--publisher") || "pub_grandsoniq";
+  const submittedByUid = getArgValue(args, "--submitted-by") || "demo_admin_01";
   if (args.includes("--single-url")) {
     throw new Error(
       "Cờ --single-url đã được bỏ để tránh tạo chất lượng trùng/ảo.\n" +
         "Hãy đặt đúng tên file theo chất lượng thật: [128].mp3 -> normal, [320].mp3 -> high, .flac (hoặc [lossless].flac) -> lossless."
     );
   }
-  const keyArg = args.find((arg) => !arg.startsWith("--"));
+  const keyArg = findServiceAccountArg(args);
   const targetTiers = noLosslessMode ? ["normal", "high"] : ["normal", "high", "lossless"];
   const ffmpegBin = autoQualitiesMode && !noFfmpegMode ? detectFfmpegBinary() : null;
 
@@ -465,27 +512,54 @@ async function run() {
   }
 
   if (!isDryRun && playlistsMap.size > 0) {
-    const existingSongsSnap = await db.collection("songs").get();
+    const [existingSongsSnap, songArtistsSnap, artistsSnap] = await Promise.all([
+      db.collection("songs").get(),
+      db.collection("song_artists").get(),
+      db.collection("artists").get()
+    ]);
+
+    const artistNameById = new Map();
+    for (const doc of artistsSnap.docs) {
+      const data = doc.data() || {};
+      const name = String(data.name || "").trim();
+      if (name) artistNameById.set(doc.id, name);
+    }
+
+    const songArtistsMap = new Map();
+    for (const doc of songArtistsSnap.docs) {
+      const data = doc.data() || {};
+      const sId = String(data.song_id || "").trim();
+      const aId = String(data.artist_id || "").trim();
+      if (!sId || !aId) continue;
+      const list = songArtistsMap.get(sId) || [];
+      list.push({ artistId: aId, isPrimary: data.artist_role === "primary" });
+      songArtistsMap.set(sId, list);
+    }
+
     for (const doc of existingSongsSnap.docs) {
       const data = doc.data() || {};
       const id = data.id || doc.id;
       const prev = songCatalogMap.get(id) || {};
+      const linkedRows = (songArtistsMap.get(id) || []).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+      const linkedIds = uniqueStrings(linkedRows.map((r) => r.artistId));
+      const linkedNames = linkedIds.map((aid) => artistNameById.get(aid) || prev.artistName || "").filter(Boolean);
       const artistsMeta = resolveSongArtists({
-        artistIds: data.artistIds || prev.artistIds,
-        artistNames: data.artistNames || prev.artistNames,
-        artistName: data.artistName || prev.artistName,
+        artistIds: linkedIds.length > 0 ? linkedIds : (data.artistIds || prev.artistIds),
+        artistNames: linkedNames.length > 0 ? linkedNames : (data.artistNames || prev.artistNames),
+        artistName: linkedNames.length > 0 ? linkedNames.join(", ") : (data.artistName || prev.artistName),
         artistId: data.artistId || prev.artistId
       });
+      const resolvedGenreId = data.genre_id || data.genreId || prev.genreId || "";
       songCatalogMap.set(id, {
         id,
         title: data.title || prev.title || "",
         artistIds: artistsMeta.artistIds,
         artistNames: artistsMeta.artistNames,
         artistName: artistsMeta.artistName,
-        genre: data.genre || prev.genre || "",
-        genreId: data.genreId || prev.genreId || "",
-        coverUrl: data.coverUrl || prev.coverUrl || "",
-        playlistIds: uniqueStrings([...(prev.playlistIds || []), ...(data.playlistIds || [])]),
+        genre: data.genre || prev.genre || normalizeGenre(resolvedGenreId).name,
+        genreId: resolvedGenreId,
+        coverUrl: data.cover_url || data.coverUrl || prev.coverUrl || "",
+        playlistIds: prev.playlistIds || [],
         filenameTitle: prev.filenameTitle,
         filenameArtistName: prev.filenameArtistName
       });
@@ -863,50 +937,55 @@ async function run() {
 
     const nowMs = Date.now();
     const genreDoc = buildGenreDoc(genreInfo);
+    const trackNumber = Number(common.track?.no) > 0 ? Math.round(Number(common.track.no)) : 1;
     const albumDoc = shouldAttachAlbum && albumId
       ? buildAlbumDoc(
           {
             id: albumId,
             title: albumTitle,
-            artistId: primaryArtistId,
-            artistName,
-            coverUrl: albumCoverUrl,
-            songIds: [songId]
+            artist_id: primaryArtistId,
+            publisher_id: publisherId,
+            cover_url: albumCoverUrl,
+            submitted_by_uid: submittedByUid,
+            reviewed_by: submittedByUid
           },
           nowMs
         )
       : null;
     const basePlaylistIds = uniqueStrings(localSongExisting?.playlistIds);
-    const preservedPlayCount = typeof localSongExisting?.playCount === "number" ? localSongExisting.playCount : 0;
+    const preservedPlayCount =
+      typeof localSongExisting?.playCount === "number" ? localSongExisting.playCount : 0;
     const songDoc = buildSongDoc(
       {
         id: songId,
         title,
-        artistIds,
-        artistNames,
-        artistName,
-        albumId,
-        playlistIds: basePlaylistIds,
+        album_id: albumId,
+        track_number: trackNumber,
+        publisher_id: publisherId,
         genre: genreInfo.name,
-        genreId: genreInfo.id,
-        duration: durationMs,
-        playCount: preservedPlayCount,
-        isPremium: Boolean(localSongExisting?.isPremium),
-        audioUrl,
-        audioUrls,
-        coverUrl,
+        genre_id: genreInfo.id,
+        duration_ms: durationMs,
+        play_count: preservedPlayCount,
+        is_premium: Boolean(localSongExisting?.isPremium),
+        cover_url: coverUrl,
         lyrics: lyricsText,
-        ...(replayGainDb !== undefined ? { replayGainDb } : {})
+        submitted_by_uid: submittedByUid,
+        reviewed_by: submittedByUid
       },
       BASE_DIR,
       nowMs
     );
+    const songArtistDocs = buildSongArtistDocs({ id: songId, artistIds }, songId);
+    const songAudioTierDocs = buildSongAudioTierDocs(
+      { id: songId, audioUrls, audioUrl, is_premium: songDoc.data.is_premium },
+      songId
+    );
 
     if (isDryRun) {
       console.log(
-        `  [DRY-RUN] song=${songDoc.id}, sourceFiles=${track.allPaths.length}, ` +
-          `qualities=[N:${Boolean(audioUrls.normal)}, H:${Boolean(audioUrls.high)}, L:${Boolean(audioUrls.lossless)}], ` +
-          `artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
+        `  [DRY-RUN] song=${songDoc.id}, publisher=${publisherId}, sourceFiles=${track.allPaths.length}, ` +
+          `qualities=[N:${Boolean(audioUrls.normal)}, H:${Boolean(audioUrls.high)}, L:${Boolean(audioUrls.lossless)}] (${songAudioTierDocs.length} tiers), ` +
+          `song_artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
           `lyricsLines=${lyricsText ? lyricsText.split("\n").length : 0}, ` +
           `coverSource=${matchedImagePath ? "file" : matchedAlbumImg ? "album-image" : embeddedPicture ? "mp3-tag" : existingLocalCover ? "existing" : itunesMeta?.coverUrl ? "itunes" : "default"}`
       );
@@ -918,14 +997,16 @@ async function run() {
         const existingArtist = await artistRef.get();
         if (existingArtist.exists) {
           const prevArtist = existingArtist.data() || {};
-          const updates = {};
-          if (entry.hasAvatar || (!prevArtist.avatarUrl && entry.avatarUrl)) {
-            updates.avatarUrl = entry.avatarUrl;
+          const prevAvatar = prevArtist.avatar_url || prevArtist.avatarUrl || "";
+          const prevCover = prevArtist.cover_url || prevArtist.coverUrl || "";
+          const updates = { updated_at: entry.doc.data.updated_at };
+          if (entry.hasAvatar || (!prevAvatar && entry.avatarUrl)) {
+            updates.avatar_url = entry.avatarUrl;
           }
-          if (entry.hasBanner || (!prevArtist.coverUrl && entry.coverUrl)) {
-            updates.coverUrl = entry.coverUrl;
+          if (entry.hasBanner || (!prevCover && entry.coverUrl)) {
+            updates.cover_url = entry.coverUrl;
           }
-          if (Object.keys(updates).length > 0) await artistRef.set(updates, { merge: true });
+          await artistRef.set(updates, { merge: true });
         } else {
           await artistRef.set(entry.doc.data, { merge: true });
         }
@@ -935,49 +1016,72 @@ async function run() {
         const albumRef = db.collection("albums").doc(albumDoc.id);
         const existingAlbum = await albumRef.get();
         if (existingAlbum.exists) {
-          const albumUpdates = {
-            songIds: admin.firestore.FieldValue.arrayUnion(songId)
-          };
-          if (matchedAlbumImg) albumUpdates.coverUrl = albumCoverUrl;
-          await albumRef.set(albumUpdates, { merge: true });
+          if (matchedAlbumImg) {
+            await albumRef.set({ cover_url: albumCoverUrl }, { merge: true });
+          }
         } else {
           await albumRef.set(albumDoc.data, { merge: true });
         }
         if (!existingAlbum.exists || forceNotify) {
-          newlyPublishedAlbums.set(albumDoc.id, { ...albumDoc.data });
+          newlyPublishedAlbums.set(albumDoc.id, {
+            ...albumDoc.data,
+            artistIds: [primaryArtistId],
+            artistNames: [artistName],
+            artistName
+          });
         }
       }
 
       const songRef = db.collection("songs").doc(songDoc.id);
       const existingSongSnap = await songRef.get();
       const existingSongData = existingSongSnap.exists ? existingSongSnap.data() || {} : {};
-      const mergedPlaylistIds = uniqueStrings([
-        ...(existingSongData.playlistIds || []),
-        ...basePlaylistIds
-      ]);
-      songDoc.data.playlistIds = mergedPlaylistIds;
-      if (typeof existingSongData.playCount === "number" && existingSongData.playCount > songDoc.data.playCount) {
-        songDoc.data.playCount = existingSongData.playCount;
+      const existingPlayCount = existingSongData.play_count ?? existingSongData.playCount ?? 0;
+      if (typeof existingPlayCount === "number" && existingPlayCount > songDoc.data.play_count) {
+        songDoc.data.play_count = existingPlayCount;
       }
-      if (!songDoc.data.coverUrl && existingSongData.coverUrl) {
-        songDoc.data.coverUrl = existingSongData.coverUrl;
-        coverUrl = existingSongData.coverUrl;
+      const existingCoverUrl = existingSongData.cover_url || existingSongData.coverUrl || "";
+      if (!songDoc.data.cover_url && existingCoverUrl) {
+        songDoc.data.cover_url = existingCoverUrl;
+        coverUrl = existingCoverUrl;
       }
       if (!songDoc.data.lyrics && existingSongData.lyrics) {
         songDoc.data.lyrics = existingSongData.lyrics;
       }
-      if (existingSongData.isPremium !== undefined) {
-        songDoc.data.isPremium = Boolean(existingSongData.isPremium);
+      const existingPremium = existingSongData.is_premium ?? existingSongData.isPremium;
+      if (existingPremium !== undefined) {
+        songDoc.data.is_premium = Boolean(existingPremium);
       }
 
-      const songWritePayload = { ...songDoc.data };
-      if (existingSongSnap.exists && Object.prototype.hasOwnProperty.call(existingSongData, "artistId")) {
-        songWritePayload.artistId = admin.firestore.FieldValue.delete();
+      await songRef.set(songDoc.data, { merge: true });
+
+      const existingSaSnap = await db.collection("song_artists").where("song_id", "==", songDoc.id).get();
+      const targetSaIds = new Set(songArtistDocs.map((item) => item.id));
+      const relBatch = db.batch();
+      for (const staleDoc of existingSaSnap.docs) {
+        if (!targetSaIds.has(staleDoc.id)) {
+          relBatch.delete(staleDoc.ref);
+        }
       }
-      await songRef.set(songWritePayload, { merge: true });
-      console.log(`  ✓ Đã lưu Firestore: songs/${songDoc.id} (${artistIds.length} nghệ sĩ)`);
+      for (const saDoc of songArtistDocs) {
+        relBatch.set(db.collection("song_artists").doc(saDoc.id), saDoc.data, { merge: true });
+      }
+      for (const tierDoc of songAudioTierDocs) {
+        relBatch.set(
+          db.collection("song_audio_tiers").doc(tierDoc.id),
+          { ...tierDoc.data, requires_premium: tierDoc.data.quality_tier === "lossless" || songDoc.data.is_premium },
+          { merge: true }
+        );
+      }
+      await relBatch.commit();
+
+      console.log(
+        `  ✓ Đã lưu Firestore 3NF: songs/${songDoc.id} (${songArtistDocs.length} song_artists, ${songAudioTierDocs.length} audio_tiers)`
+      );
       if (!existingSongSnap.exists || forceNotify) {
-        newlyPublishedSongs.push({ id: songDoc.id, data: { ...songDoc.data } });
+        newlyPublishedSongs.push({
+          id: songDoc.id,
+          data: { ...songDoc.data, artistIds, artistNames, artistName }
+        });
       }
 
       if (!skipDataJsonSync) {
@@ -994,11 +1098,14 @@ async function run() {
           const prevAlbumJson = (localData.albums || []).find((a) => a.id === albumId);
           const mergedSongIds = Array.from(new Set([...(prevAlbumJson?.songIds || []), songId]));
           upsertJsonEntry(localData.albums, "id", {
-            ...albumDoc.data,
-            artistName: prevAlbumJson?.artistName || albumDoc.data.artistName,
+            id: albumDoc.id,
+            title: albumDoc.data.title,
+            titleLowercase: albumDoc.data.title.toLowerCase(),
+            artistId: primaryArtistId,
+            artistName: prevAlbumJson?.artistName || artistName,
+            publisherId,
             coverUrl: matchedAlbumImg ? albumCoverUrl : (prevAlbumJson?.coverUrl || albumCoverUrl),
-            songIds: mergedSongIds,
-            releaseDate: undefined
+            songIds: mergedSongIds
           });
         }
         upsertJsonEntry(localData.songs, "id", {
@@ -1008,18 +1115,20 @@ async function run() {
           artistNames,
           artistName,
           albumId,
-          playlistIds: mergedPlaylistIds,
+          publisherId,
+          trackNumber,
+          playlistIds: basePlaylistIds,
           genre: genreInfo.name,
           genreId: genreInfo.id,
           mood: localSongExisting?.mood || "Chill",
           duration: durationMs,
-          playCount: songDoc.data.playCount,
+          playCount: songDoc.data.play_count,
           audioUrl,
-          audioUrls: songDoc.data.audioUrls,
+          audioUrls,
           coverUrl,
           ...(replayGainDb !== undefined ? { replayGainDb } : {}),
           ...(lyricsFileRel ? { lyricsFile: lyricsFileRel } : { lyrics: "" }),
-          isPremium: songDoc.data.isPremium
+          isPremium: songDoc.data.is_premium
         });
         const savedSongEntry = localData.songs.find((s) => s.id === songId);
         if (savedSongEntry) delete savedSongEntry.artistId;
@@ -1035,7 +1144,7 @@ async function run() {
       genre: genreInfo.name,
       genreId: genreInfo.id,
       coverUrl: isDryRun ? "" : coverUrl,
-      playlistIds: songDoc.data.playlistIds,
+      playlistIds: basePlaylistIds,
       filenameTitle: nameMeta.title,
       filenameArtistName: nameMeta.artistName
     });
@@ -1085,7 +1194,8 @@ async function run() {
     const existingPlData = existingPl.exists ? existingPl.data() || {} : {};
     const localExisting = (localData.playlists || []).find((p) => p.id === plId);
 
-    let plCoverUrl = existingPlData.coverUrl || localExisting?.coverUrl || "";
+    let plCoverUrl =
+      existingPlData.cover_url || existingPlData.coverUrl || localExisting?.coverUrl || "";
     if (plInfo.imagePath && hasCloudinary) {
       plCoverUrl = await uploadFileToCloudinary(plInfo.imagePath, {
         resource_type: "image",
@@ -1098,53 +1208,81 @@ async function run() {
       if (firstSong?.coverUrl) plCoverUrl = firstSong.coverUrl;
     }
 
+    const ownerId =
+      existingPlData.owner_id || existingPlData.ownerId || localExisting?.ownerId || submittedByUid;
+    const isPublic =
+      existingPlData.is_public !== undefined
+        ? Boolean(existingPlData.is_public)
+        : existingPlData.isPublic !== undefined
+          ? Boolean(existingPlData.isPublic)
+          : localExisting?.isPublic !== undefined
+            ? Boolean(localExisting.isPublic)
+            : true;
+    const isCollaborative =
+      existingPlData.is_collaborative !== undefined
+        ? Boolean(existingPlData.is_collaborative)
+        : existingPlData.isCollaborative !== undefined
+          ? Boolean(existingPlData.isCollaborative)
+          : Boolean(localExisting?.isCollaborative);
+
     const plDoc = buildPlaylistDoc({
       id: plId,
       name: plInfo.name,
       description: spec.description || existingPlData.description || localExisting?.description,
-      category: spec.category || existingPlData.category || localExisting?.category || "mood",
-      coverUrl: plCoverUrl,
-      songIds: resolved.songIds,
-      ownerId: existingPlData.ownerId || localExisting?.ownerId || "user_demo_01",
-      ownerName: existingPlData.ownerName || localExisting?.ownerName || "GrandSoniq",
-      isPublic:
-        existingPlData.isPublic !== undefined
-          ? existingPlData.isPublic
-          : localExisting?.isPublic !== undefined
-            ? localExisting.isPublic
-            : true,
-      isCollaborative:
-        existingPlData.isCollaborative !== undefined
-          ? existingPlData.isCollaborative
-          : Boolean(localExisting?.isCollaborative)
+      cover_url: plCoverUrl,
+      owner_id: ownerId,
+      is_public: isPublic,
+      is_collaborative: isCollaborative,
+      last_edited_by: submittedByUid
     });
 
     if (existingPl.exists) {
-      const updates = { name: plInfo.name };
-      if (plInfo.imagePath || (!existingPlData.coverUrl && plCoverUrl)) {
-        updates.coverUrl = plCoverUrl;
+      const updates = {
+        name: plInfo.name,
+        last_edited_by: submittedByUid,
+        updated_at: plDoc.data.updated_at
+      };
+      if (plInfo.imagePath || (!(existingPlData.cover_url || existingPlData.coverUrl) && plCoverUrl)) {
+        updates.cover_url = plCoverUrl;
       }
       if (spec.description) updates.description = spec.description;
-      if (spec.category) updates.category = spec.category;
-      if (resolved.songIds.length > 0) {
-        updates.songIds = admin.firestore.FieldValue.arrayUnion(...resolved.songIds);
-      }
       await plRef.set(updates, { merge: true });
     } else {
       await plRef.set(plDoc.data, { merge: true });
     }
 
+    const existingPlSongsSnap = await db
+      .collection("playlist_songs")
+      .where("playlist_id", "==", plId)
+      .get();
+    const existingPosBySongId = new Map();
+    let maxPosition = -1;
+    for (const psDoc of existingPlSongsSnap.docs) {
+      const psData = psDoc.data() || {};
+      const psSongId = String(psData.song_id || "").trim();
+      const pos = typeof psData.position === "number" ? psData.position : existingPosBySongId.size;
+      if (psSongId) existingPosBySongId.set(psSongId, pos);
+      if (pos > maxPosition) maxPosition = pos;
+    }
+
     if (resolved.songIds.length > 0) {
-      const songRefs = resolved.songIds.map((songId) => db.collection("songs").doc(songId));
-      const existingSongSnaps = await db.getAll(...songRefs);
+      const plSongDocs = buildPlaylistSongDocs(
+        { songIds: resolved.songIds },
+        plId,
+        submittedByUid
+      ).map((item) => {
+        const existingPos = existingPosBySongId.get(item.data.song_id);
+        const position = existingPos !== undefined ? existingPos : ++maxPosition;
+        return {
+          ...item,
+          data: { ...item.data, position }
+        };
+      });
       const BATCH_LIMIT = 400;
-      const existingRefs = existingSongSnaps.filter((snap) => snap.exists).map((snap) => snap.ref);
-      for (let i = 0; i < existingRefs.length; i += BATCH_LIMIT) {
+      for (let i = 0; i < plSongDocs.length; i += BATCH_LIMIT) {
         const batch = db.batch();
-        for (const songRef of existingRefs.slice(i, i + BATCH_LIMIT)) {
-          batch.update(songRef, {
-            playlistIds: admin.firestore.FieldValue.arrayUnion(plId)
-          });
+        for (const psItem of plSongDocs.slice(i, i + BATCH_LIMIT)) {
+          batch.set(db.collection("playlist_songs").doc(psItem.id), psItem.data, { merge: true });
         }
         await batch.commit();
       }
@@ -1157,21 +1295,22 @@ async function run() {
     }
 
     if (!skipDataJsonSync) {
-      const baseSongIds = existingPl.exists
-        ? existingPlData.songIds || []
-        : localExisting?.songIds || [];
+      const baseSongIds =
+        existingPosBySongId.size > 0
+          ? Array.from(existingPosBySongId.keys())
+          : localExisting?.songIds || [];
       const mergedSongIds = Array.from(new Set([...baseSongIds, ...resolved.songIds]));
       upsertJsonEntry(localData.playlists, "id", {
         id: plId,
         name: plInfo.name,
         description: plDoc.data.description,
-        ownerId: plDoc.data.ownerId,
-        ownerName: plDoc.data.ownerName,
+        ownerId: plDoc.data.owner_id,
+        ownerName: localExisting?.ownerName || "GrandSoniq",
         coverUrl: plCoverUrl,
-        category: plDoc.data.category,
+        category: spec.category || localExisting?.category || "mood",
         songIds: mergedSongIds,
-        isPublic: plDoc.data.isPublic,
-        isCollaborative: plDoc.data.isCollaborative
+        isPublic: plDoc.data.is_public,
+        isCollaborative: plDoc.data.is_collaborative
       });
       for (const songId of mergedSongIds) {
         const localSong = (localData.songs || []).find((s) => s.id === songId);
@@ -1182,7 +1321,7 @@ async function run() {
     }
 
     console.log(
-      `  ✓ Đã cập nhật Playlist 2 chiều: playlists/${plId} (+${resolved.songIds.length} bài khớp)`
+      `  ✓ Đã cập nhật Playlist 3NF: playlists/${plId} (+${resolved.songIds.length} playlist_songs)`
     );
   }
 

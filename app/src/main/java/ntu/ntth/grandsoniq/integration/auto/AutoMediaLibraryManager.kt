@@ -21,11 +21,14 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.feature.discover.data.RecognitionMatcher
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
+import ntu.ntth.grandsoniq.feature.library.data.PlaylistRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
@@ -203,9 +206,11 @@ class AutoMediaLibraryManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val catalogCacheStore: CatalogCacheStore,
     private val libraryRepository: LibraryRepository,
+    private val playlistRepository: PlaylistRepository,
     private val playerRepository: PlayerRepository,
     private val offlineRepository: OfflineRepository,
     private val firestore: FirebaseFirestore,
+    private val catalogHydrator: CatalogHydrator,
     private val networkMonitor: NetworkMonitor,
     private val playbackController: PlaybackController,
     private val audioEngineHost: AudioEngineHost,
@@ -449,11 +454,11 @@ class AutoMediaLibraryManager @Inject constructor(
     private suspend fun loadForYouSongs(): List<Song> {
         val home = runCatching { catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS) }.getOrDefault(emptyList())
         val chart = runCatching { catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART) }.getOrDefault(emptyList())
-        val base = (home + chart).distinctBy { it.id }
+        val base = (home + chart)
+            .distinctBy { it.id }
+            .onlyPlayableSongs()
         if (base.isNotEmpty() || !networkMonitor.currentStatus().isOnline) return base
-        return runCatching {
-            firestore.collection("songs").limit(25).get().await().documents.mapNotNull { it.toSongSafe() }
-        }.getOrDefault(emptyList())
+        return fetchOnlineHydratedSongs(limit = 25)
     }
 
     private suspend fun loadFavoriteSongs(): List<Song> {
@@ -474,8 +479,8 @@ class AutoMediaLibraryManager @Inject constructor(
 
     private suspend fun loadPlaylistSongs(playlistId: String): List<Song> {
         val cachedPlaylist = widgetPlaybackCache.read().libraryPlaylists.firstOrNull { it.id == playlistId }
-        val remoteSongs = runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
-        return (remoteSongs + cachedPlaylist?.songs.orEmpty()).distinctBy { it.id }
+        val remoteSongs = runCatching { playlistRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
+        return (remoteSongs + cachedPlaylist?.songs.orEmpty().onlyPlayableSongs()).distinctBy { it.id }
     }
 
     private suspend fun loadOfflineSongs(): List<Song> {
@@ -498,15 +503,31 @@ class AutoMediaLibraryManager @Inject constructor(
         val releases = runCatching { catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES) }.getOrDefault(emptyList())
         val cached = widgetPlaybackCache.read()
         val onlineSongs = if (networkMonitor.currentStatus().isOnline) {
-            runCatching {
-                firestore.collection("songs").limit(80).get().await().documents.mapNotNull { it.toSongSafe() }
-            }.getOrDefault(emptyList())
+            fetchOnlineHydratedSongs(limit = 80)
         } else {
             emptyList()
         }
         return (offline + cached.favoriteSongs + cached.recentSongs + onlineSongs + home + chart + releases)
             .filter { it.id.isNotBlank() && it.title.isNotBlank() }
             .distinctBy { it.id }
+    }
+
+    private suspend fun fetchOnlineHydratedSongs(limit: Long): List<Song> =
+        runCatching {
+            val raw = firestore.collection(Collections.SONGS)
+                .limit(limit)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+            catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+        }.getOrDefault(emptyList())
+
+    private fun List<Song>.onlyPlayableSongs(): List<Song> = filter {
+        it.audioUrl.isNotBlank() ||
+            it.audioUrls.normal.isNotBlank() ||
+            it.audioUrls.high.isNotBlank() ||
+            it.audioUrls.lossless.isNotBlank()
     }
 
     private suspend fun findSongById(songId: String): Song? {

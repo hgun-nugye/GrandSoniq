@@ -15,6 +15,10 @@ import ntu.ntth.grandsoniq.core.database.mapper.toEntity
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.ModerationStatus
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
@@ -49,7 +53,8 @@ class RecognitionRepository @Inject constructor(
     private val playerRepository: PlayerRepository,
     private val widgetPlaybackCache: WidgetPlaybackCache,
     private val recognizer: AudioSongRecognizer,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val catalogHydrator: CatalogHydrator
 ) {
     val liveAmplitude: StateFlow<Float> = recognizer.amplitude
 
@@ -192,12 +197,14 @@ class RecognitionRepository @Inject constructor(
 
         val remoteSongs = if (networkMonitor.currentStatus().isOnline) {
             runCatching {
-                firestore.collection("songs")
+                val raw = firestore.collection(Collections.SONGS)
+                    .whereEqualTo(SongFields.MODERATION_STATUS, ModerationStatus.APPROVED)
                     .limit(80)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { it.toSongSafe() }
+                catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
             }.getOrDefault(emptyList())
         } else {
             emptyList()
