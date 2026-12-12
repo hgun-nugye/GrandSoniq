@@ -45,7 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +118,7 @@ internal fun DiscoverScreen(
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showRecognitionSheet by remember { mutableStateOf(false) }
     var autoStartRecognition by remember { mutableStateOf(false) }
-    val searchViewModel: SearchViewModel = viewModel()
+    val searchViewModel: SearchViewModel = hiltViewModel()
     val overviewScroll = rememberLazyListState()
     val selectedGenre = viewModel.genres.items.firstOrNull { it.id == genreId }
     val showDetail = showChart || selectedGenre != null
@@ -187,7 +187,7 @@ internal fun DiscoverScreen(
                     },
                     onLocalSongClick = { localSong ->
                         val mappedSong = Song(
-                            id = localSong.localId.ifBlank { "local_${localSong.title.hashCode()}" },
+                            id = "local_${localSong.localId.ifBlank { localSong.title.hashCode().toString() }}",
                             title = localSong.title,
                             artistName = localSong.artistName,
                             audioUrl = localSong.filePath,

@@ -5,30 +5,47 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import java.text.Normalizer
 import java.util.regex.Pattern
+import javax.inject.Inject
+import javax.inject.Singleton
 
-internal class SearchRepository(
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
+@Singleton
+internal class SearchRepository @Inject constructor(
+    private val firestore: FirebaseFirestore,
+    private val networkMonitor: NetworkMonitor
 ) {
     fun search(rawQuery: String): Task<List<QuerySnapshot>> {
-        val songsTask = firestore.collection("songs")
-            .limit(100)
-            .get(Source.DEFAULT)
-
-        val artistsTask = firestore.collection("artists")
-            .limit(50)
-            .get(Source.DEFAULT)
-
-        val albumsTask = firestore.collection("albums")
-            .limit(50)
-            .get(Source.DEFAULT)
-
-        val playlistsTask = firestore.collection("playlists")
-            .limit(50)
-            .get(Source.DEFAULT)
+        val preferredSource = if (networkMonitor.currentStatus().isOnline) {
+            Source.SERVER
+        } else {
+            Source.CACHE
+        }
+        val songsTask = queryCollectionWithFallback("songs", 100L, preferredSource)
+        val artistsTask = queryCollectionWithFallback("artists", 50L, preferredSource)
+        val albumsTask = queryCollectionWithFallback("albums", 50L, preferredSource)
+        val playlistsTask = queryCollectionWithFallback("playlists", 50L, preferredSource)
 
         return Tasks.whenAllSuccess(songsTask, artistsTask, albumsTask, playlistsTask)
+    }
+
+    private fun queryCollectionWithFallback(
+        collection: String,
+        limit: Long,
+        preferredSource: Source
+    ): Task<QuerySnapshot> {
+        val query = firestore.collection(collection).limit(limit)
+        if (preferredSource != Source.SERVER) {
+            return query.get(Source.CACHE)
+        }
+        return query.get(Source.SERVER).continueWithTask { task ->
+            if (task.isSuccessful) {
+                task
+            } else {
+                query.get(Source.CACHE)
+            }
+        }
     }
 
     fun normalizeKeyword(input: String): String {

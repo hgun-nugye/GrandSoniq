@@ -1,31 +1,81 @@
 package ntu.ntth.grandsoniq.feature.discover.viewmodel
 
-import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.SearchRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
+import javax.inject.Inject
 
-internal class SearchViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = SearchRepository()
-    private val localScanner = LocalMusicScanner(application.applicationContext)
-    private val prefs = application.getSharedPreferences("grandsoniq_search_prefs", Context.MODE_PRIVATE)
+@HiltViewModel
+internal class SearchViewModel @Inject constructor(
+    private val repository: SearchRepository,
+    private val localScanner: LocalMusicScanner,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    @ApplicationContext applicationContext: Context
+) : ViewModel() {
+    private val prefs = applicationContext.getSharedPreferences("grandsoniq_search_prefs", Context.MODE_PRIVATE)
     private var searchJob: Job? = null
 
     var uiState by mutableStateOf(SearchUiState(recentSearches = loadRecentSearches()))
         private set
+
+    init {
+        viewModelScope.launch {
+            playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                removeDeletedPlaylistFromUi(deletedId)
+                if (uiState.query.isNotBlank()) {
+                    searchJob?.cancel()
+                    searchJob = viewModelScope.launch {
+                        executeSearch(uiState.query)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun removeDeletedPlaylistFromUi(deletedId: String) {
+        val current = uiState
+        val removedPlaylists = current.playlists.filter { it.id == deletedId }
+        val removedNames = removedPlaylists.map { it.name.trim().lowercase() }.toSet()
+        val updatedPlaylists = current.playlists.filterNot { it.id == deletedId }
+        val updatedQuickEntities = current.quickEntities.filterNot {
+            it is QuickEntityItem.PlaylistItem && it.playlist.id == deletedId
+        }
+        val updatedTopResult = current.topResult?.takeUnless {
+            it is QuickEntityItem.PlaylistItem && it.playlist.id == deletedId
+        } ?: updatedPlaylists.firstOrNull()?.let { QuickEntityItem.PlaylistItem(it) }
+        val updatedSuggestions = if (removedNames.isEmpty()) {
+            current.suggestionTexts
+        } else {
+            current.suggestionTexts.filterNot { text ->
+                text.trim().lowercase() in removedNames &&
+                    current.songs.none { it.title.equals(text, ignoreCase = true) } &&
+                    current.artists.none { it.name.equals(text, ignoreCase = true) } &&
+                    current.albums.none { it.title.equals(text, ignoreCase = true) }
+            }
+        }
+        uiState = current.copy(
+            playlists = updatedPlaylists,
+            quickEntities = updatedQuickEntities,
+            topResult = updatedTopResult,
+            suggestionTexts = updatedSuggestions
+        )
+    }
 
     fun onQueryChange(newQuery: String, openAllImmediately: Boolean = false) {
         uiState = uiState.copy(
@@ -100,10 +150,19 @@ internal class SearchViewModel(application: Application) : AndroidViewModel(appl
             val normalizedQuery = repository.normalizeKeyword(query)
             val snapshots = repository.search(query).await()
 
-            val allSongs = snapshots.getOrNull(0)?.documents?.mapNotNull { it.toSongSafe() }.orEmpty()
+            val allSongs = snapshots.getOrNull(0)?.documents
+                ?.mapNotNull { it.toSongSafe() }
+                ?.filter { it.isPubliclyApproved }
+                .orEmpty()
             val allArtists = snapshots.getOrNull(1)?.documents?.mapNotNull { it.toArtistSafe() }.orEmpty()
-            val allAlbums = snapshots.getOrNull(2)?.documents?.mapNotNull { it.toAlbumSafe() }.orEmpty()
-            val allPlaylists = snapshots.getOrNull(3)?.documents?.mapNotNull { it.toPlaylistSafe() }.orEmpty()
+            val allAlbums = snapshots.getOrNull(2)?.documents
+                ?.mapNotNull { it.toAlbumSafe() }
+                ?.filter { it.isPubliclyApproved }
+                .orEmpty()
+            val allPlaylists = snapshots.getOrNull(3)?.documents
+                ?.mapNotNull { it.toPlaylistSafe() }
+                ?.filterNot { playlistSyncCoordinator.isDeleted(it.id) }
+                .orEmpty()
 
             // 1. Lọc Bài hát theo tên, nghệ sĩ tham gia & theo lời bài hát
             val titleMatched = allSongs.filter { song ->
@@ -125,7 +184,7 @@ internal class SearchViewModel(application: Application) : AndroidViewModel(appl
             }
             val combinedSongs = (titleMatched + lyricsMatched).distinctBy { it.id }
 
-            // 2. Lọc Nghệ sĩ, Album, Playlist (chỉ lấy playlist công khai hoặc hợp lệ)
+            // 2. Lọc Nghệ sĩ, Album, Playlist (chỉ lấy playlist công khai và chưa bị xóa)
             val matchedArtists = allArtists.filter {
                 repository.normalizeKeyword(it.name).contains(normalizedQuery)
             }
