@@ -40,6 +40,7 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.CrossfadeCurve
 import ntu.ntth.grandsoniq.core.audio.ReplayGainCalculator
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
@@ -67,6 +68,9 @@ class PlaybackService : MediaLibraryService() {
 
     @Inject
     lateinit var widgetPlaybackCache: WidgetPlaybackCache
+
+    @Inject
+    lateinit var appLocaleManager: AppLocaleManager
 
     @Inject
     lateinit var playerRepository: PlayerRepository
@@ -138,7 +142,9 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(AutoMediaTree.rootMediaItem(), params))
+            Futures.immediateFuture(
+                LibraryResult.ofItem(AutoMediaTree.rootMediaItem(appLocaleManager.localizedContext()), params)
+            )
 
         override fun onGetItem(
             session: MediaLibrarySession,
@@ -251,7 +257,7 @@ class PlaybackService : MediaLibraryService() {
                 if (resolved != null) {
                     future.set(resolved)
                 } else {
-                    future.setException(IllegalArgumentException("Không tìm thấy nội dung phù hợp để phát"))
+                    future.setException(IllegalArgumentException(appLocaleManager.getString(R.string.player_service_no_content)))
                 }
             }
             return future
@@ -268,7 +274,7 @@ class PlaybackService : MediaLibraryService() {
                 if (resumed != null) {
                     future.set(resumed)
                 } else {
-                    future.setException(IllegalStateException("Chưa có bài hát gần đây để tiếp tục phát"))
+                    future.setException(IllegalStateException(appLocaleManager.getString(R.string.player_service_no_recent)))
                 }
             }
             return future
@@ -280,7 +286,7 @@ class PlaybackService : MediaLibraryService() {
         serviceScope.launch {
             playbackController.snapshot.map { it.offlinePlaybackNotice }.distinctUntilChanged().collect { notice ->
                 notice ?: return@collect
-                val message = getString(notice.messageResourceId())
+                val message = appLocaleManager.getString(notice.messageResourceId())
                 val targetRoute = when (notice) {
                     OfflinePlaybackNotice.NOT_SIGNED_IN -> AppDestination.Auth.route
                     OfflinePlaybackNotice.PREMIUM_EXPIRED -> AppDestination.PremiumManagement.route
@@ -643,7 +649,7 @@ class PlaybackService : MediaLibraryService() {
                     runCatching { libraryRepository.loadLibraryOverview().favoriteSongs }.getOrDefault(emptyList())
                 }
                 if (songs.isNotEmpty()) {
-                    playbackController.playList(songs, sourceTitle = "Yêu thích")
+                    playbackController.playList(songs, sourceTitle = appLocaleManager.getString(R.string.player_service_source_favorites))
                 }
             }
             QUICK_KIND_RECENTS -> {
@@ -651,7 +657,7 @@ class PlaybackService : MediaLibraryService() {
                     runCatching { libraryRepository.loadLibraryOverview().recentSongs }.getOrDefault(emptyList())
                 }
                 if (songs.isNotEmpty()) {
-                    playbackController.playList(songs, sourceTitle = "Phát gần đây")
+                    playbackController.playList(songs, sourceTitle = appLocaleManager.getString(R.string.player_service_source_recent))
                 }
             }
             QUICK_KIND_PLAYLIST -> {
@@ -684,7 +690,7 @@ class PlaybackService : MediaLibraryService() {
             if (manager != null && manager.getNotificationChannel(FALLBACK_CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     FALLBACK_CHANNEL_ID,
-                    "Phát nhạc nền GrandSoniq",
+                    appLocaleManager.getString(R.string.player_service_notification_name),
                     NotificationManager.IMPORTANCE_LOW
                 )
                 manager.createNotificationChannel(channel)

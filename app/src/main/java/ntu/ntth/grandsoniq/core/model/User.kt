@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.model
 
 import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
 
 /**
  * Tài khoản người dùng (Firestore collection: `users`, Document ID = `uid`).
@@ -62,6 +63,7 @@ data class User(
  * Cấu hình cá nhân của người dùng (`user_settings/{uid}`).
  */
 data class UserSettings(
+    val languageCode: String = AppLanguage.DEFAULT_CODE,
     val audioQuality: String = "high",
     val wifiOnlyDownload: Boolean = true,
     val dataSaver: Boolean = false,

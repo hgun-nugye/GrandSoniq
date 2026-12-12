@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.core.network
 
+import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestoreException
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -48,6 +51,38 @@ object NetworkErrorMapper {
     ): String {
         if (!isOnline || isNetworkUnavailable(throwable)) {
             return OFFLINE_ERROR_MESSAGE
+        }
+        val raw = throwable?.message?.trim().orEmpty()
+        if (raw.isEmpty() || containsTechnicalTerms(raw)) {
+            return fallback
+        }
+        return raw
+    }
+
+    fun toFriendlyMessage(
+        throwable: Throwable?,
+        isOnline: Boolean,
+        localeManager: AppLocaleManager,
+        fallback: String = localeManager.getString(R.string.error_generic_load)
+    ): String {
+        if (!isOnline || isNetworkUnavailable(throwable)) {
+            return localeManager.getString(R.string.error_network_offline)
+        }
+        val raw = throwable?.message?.trim().orEmpty()
+        if (raw.isEmpty() || containsTechnicalTerms(raw)) {
+            return fallback
+        }
+        return raw
+    }
+
+    fun toFriendlyMessage(
+        throwable: Throwable?,
+        isOnline: Boolean,
+        context: Context,
+        fallback: String = context.getString(R.string.error_generic_load)
+    ): String {
+        if (!isOnline || isNetworkUnavailable(throwable)) {
+            return context.getString(R.string.error_network_offline)
         }
         val raw = throwable?.message?.trim().orEmpty()
         if (raw.isEmpty() || containsTechnicalTerms(raw)) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -121,7 +123,7 @@ fun SongListItem(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ArrowDownward,
-                            contentDescription = "Đã tải",
+                            contentDescription = stringResource(R.string.common_downloaded),
                             tint = GrandSoniqOnAccent,
                             modifier = Modifier.size(10.dp)
                         )
@@ -138,11 +140,13 @@ fun SongListItem(
         }
 
         if (isPlaying) {
+            val playingDesc = stringResource(R.string.common_playing)
+            val pausedDesc = stringResource(R.string.common_paused)
             Box(
                 modifier = Modifier
                     .size(20.dp)
                     .semantics {
-                        contentDescription = if (isPlaybackActive) "Đang phát" else "Đang tạm dừng"
+                        contentDescription = if (isPlaybackActive) playingDesc else pausedDesc
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -162,7 +166,7 @@ fun SongListItem(
         ) {
             Icon(
                 imageVector = Icons.Filled.MoreVert,
-                contentDescription = "Tùy chọn",
+                contentDescription = stringResource(R.string.common_more_options),
                 tint = GrandSoniqTextMuted,
                 modifier = Modifier.size(19.dp)
             )

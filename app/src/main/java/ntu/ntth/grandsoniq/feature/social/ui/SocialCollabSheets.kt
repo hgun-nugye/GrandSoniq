@@ -18,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
 import ntu.ntth.grandsoniq.feature.social.data.CollaboratorRole
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
@@ -48,8 +50,8 @@ internal fun BlendSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Blend cùng $friendName", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Tự động cập nhật hằng ngày dựa trên gu âm nhạc", color = TextSub, fontSize = 13.sp)
+            Text(stringResource(R.string.social_blend_with, friendName), color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.social_blend_subtitle), color = TextSub, fontSize = 13.sp)
 
             if (errorMessage != null) {
                 Box(
@@ -67,17 +69,17 @@ internal fun BlendSheet(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${blend.matchPercent}%", color = NeonAccent, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Trùng gu", color = TextMain, fontSize = 12.sp)
+                        Text(stringResource(R.string.social_blend_match_label), color = TextMain, fontSize = 12.sp)
                     }
                 }
-                Text("Đã pha trộn ${blend.blendedSongIds.size} bài hát cho hôm nay (${blend.dateKey})", color = TextSub, fontSize = 13.sp)
+                Text(stringResource(R.string.social_blend_mixed_summary, blend.blendedSongIds.size, blend.dateKey), color = TextSub, fontSize = 13.sp)
                 Button(
                     onClick = { onPlayBlend(blend.blendedSongIds) },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonAccent, contentColor = BgDark),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Phát Playlist Blend", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.social_blend_play_btn), fontWeight = FontWeight.Bold)
                 }
             } else {
                 CircularProgressIndicator(color = NeonAccent)
@@ -103,17 +105,17 @@ internal fun LiveJamSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Live Jam (${room.memberIds.size}/${room.maxMembers} người)", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_live_jam_title, room.memberIds.size, room.maxMembers), color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 OutlinedButton(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("LiveJam", room.inviteLink))
-                        Toast.makeText(context, "Đã sao chép link mời phòng", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.social_live_jam_copied), Toast.LENGTH_SHORT).show()
                     },
                     border = BorderStroke(1.dp, NeonAccent),
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Copy Link", color = NeonAccent, fontSize = 12.sp)
+                    Text(stringResource(R.string.social_copy_link), color = NeonAccent, fontSize = 12.sp)
                 }
             }
 
@@ -122,9 +124,9 @@ internal fun LiveJamSheet(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(CardDark).border(1.dp, LineDark, RoundedCornerShape(14.dp)).padding(14.dp)
             ) {
-                Text("Đang phát đồng bộ (tự bù lệch > 1.5s)", color = NeonAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.social_live_jam_synced_badge), color = NeonAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = room.trackTitle.ifBlank { "Chưa chọn bài hát" },
+                    text = room.trackTitle.ifBlank { stringResource(R.string.social_live_jam_no_track) },
                     color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                 )
                 if (room.trackArtist.isNotBlank()) {
@@ -134,7 +136,7 @@ internal fun LiveJamSheet(
 
             // Reaction Emoji trực tiếp trong phòng
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Reaction phòng:", color = TextSub, fontSize = 13.sp)
+                Text(stringResource(R.string.social_live_jam_reactions), color = TextSub, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("🔥", "❤️", "🎧", "🎉", "👏").forEach { emoji ->
                         Box(
@@ -151,12 +153,15 @@ internal fun LiveJamSheet(
 
             // Mời nhanh bạn bè
             if (friends.isNotEmpty() && room.memberIds.size < room.maxMembers) {
-                Text("Mời bạn bè vào phòng:", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.social_live_jam_invite_title), color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 friends.take(4).forEach { friend ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(friend.name, color = TextMain, fontSize = 14.sp)
                         TextButton(onClick = { onInviteFriend(friend.id) }) {
-                            Text(if (friend.id in room.memberIds) "Đã vào" else "+ Mời", color = NeonAccent)
+                            Text(
+                                stringResource(if (friend.id in room.memberIds) R.string.social_live_jam_joined else R.string.social_live_jam_invite_btn),
+                                color = NeonAccent
+                            )
                         }
                     }
                 }
@@ -178,13 +183,15 @@ internal fun CollaboratorRoleSheet(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Phân quyền cộng tác cho $friendName", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.social_collab_assign_title, friendName), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             CollaboratorRole.entries.forEach { role ->
                 val selected = role == currentRole
-                val desc = when (role) {
-                    CollaboratorRole.OWNER -> "Toàn quyền chỉnh sửa, xóa playlist và quản lý thành viên"
-                    CollaboratorRole.EDITOR -> "Được phép thêm, xóa và sắp xếp bài hát trong playlist"
-                }
+                val desc = stringResource(
+                    when (role) {
+                        CollaboratorRole.OWNER -> R.string.social_collab_role_owner_desc
+                        CollaboratorRole.EDITOR -> R.string.social_collab_role_editor_desc
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (selected) NeonAccent.copy(alpha = 0.14f) else CardDark)
@@ -194,7 +201,7 @@ internal fun CollaboratorRoleSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(role.label, color = if (selected) NeonAccent else TextMain, fontWeight = FontWeight.Bold)
+                        Text(stringResource(role.labelRes), color = if (selected) NeonAccent else TextMain, fontWeight = FontWeight.Bold)
                         Text(desc, color = TextSub, fontSize = 12.sp)
                     }
                     if (selected) Text("✓", color = NeonAccent, fontWeight = FontWeight.Bold)

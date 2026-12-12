@@ -37,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.audio.EqualizerState
 import ntu.ntth.grandsoniq.core.audio.ReplayGainState
@@ -129,16 +131,16 @@ internal fun EqualizerSheetContent(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Equalizer & Âm thanh",
+                        text = stringResource(R.string.eq_title),
                         color = GrandSoniqTextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (eqState.enabled) {
-                            "Đang bật · ${eqState.presetName}"
+                            stringResource(R.string.eq_status_on, eqState.presetName)
                         } else {
-                            "Đang tắt (Flat)"
+                            stringResource(R.string.eq_status_off)
                         },
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp
@@ -152,7 +154,7 @@ internal fun EqualizerSheetContent(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Đặt lại Flat",
+                        contentDescription = stringResource(R.string.eq_reset_flat),
                         tint = GrandSoniqTextMuted
                     )
                 }
@@ -261,7 +263,7 @@ internal fun EqualizerSheetContent(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Chuyển bài & Chuẩn hóa âm lượng",
+                text = stringResource(R.string.eq_transitions_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -282,9 +284,18 @@ internal fun EqualizerSheetContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Crossfade (chuyển bài mượt)", color = GrandSoniqTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    text = if (crossfadeSeconds == 0) "Tắt (Gapless)" else "$crossfadeSeconds giây",
+                    stringResource(R.string.eq_crossfade_label),
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (crossfadeSeconds == 0) {
+                        stringResource(R.string.eq_crossfade_off)
+                    } else {
+                        stringResource(R.string.eq_crossfade_seconds, crossfadeSeconds)
+                    },
                     color = GrandSoniqAccent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -306,11 +317,11 @@ internal fun EqualizerSheetContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         AudioToggleRow(
-            title = "Phát liền mạch (Gapless)",
+            title = stringResource(R.string.settings_gapless_title),
             subtitle = if (crossfadeSeconds > 0) {
-                "Tạm nhường cho Crossfade ${crossfadeSeconds}s; đặt Crossfade = 0 để kích hoạt"
+                stringResource(R.string.eq_gapless_paused_subtitle, crossfadeSeconds)
             } else {
-                "Nạp sẵn bài kế tiếp để chuyển bài không có khoảng lặng"
+                stringResource(R.string.eq_gapless_ready_subtitle)
             },
             checked = gaplessEnabled,
             onCheckedChange = onToggleGapless
@@ -319,13 +330,15 @@ internal fun EqualizerSheetContent(
         Spacer(modifier = Modifier.height(8.dp))
 
         val rgSubtitle = when {
-            !replayGainState.enabled -> "Giữ nguyên mức âm lượng gốc từng file"
-            replayGainState.currentTrackGainDb != null ->
-                "Đang áp dụng ${formatDecibels(replayGainState.currentTrackGainDb)} cho bài hiện tại"
-            else -> "Tự cân bằng độ lớn khi nguồn nhạc có metadata ReplayGain"
+            !replayGainState.enabled -> stringResource(R.string.eq_replaygain_off_subtitle)
+            replayGainState.currentTrackGainDb != null -> stringResource(
+                R.string.eq_replaygain_active_subtitle,
+                formatDecibels(replayGainState.currentTrackGainDb)
+            )
+            else -> stringResource(R.string.eq_replaygain_idle_subtitle)
         }
         AudioToggleRow(
-            title = "Chuẩn hóa âm lượng (ReplayGain)",
+            title = stringResource(R.string.eq_replaygain_title),
             subtitle = rgSubtitle,
             checked = replayGainState.enabled,
             onCheckedChange = onToggleReplayGain

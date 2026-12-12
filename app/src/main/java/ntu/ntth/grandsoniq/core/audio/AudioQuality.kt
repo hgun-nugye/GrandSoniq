@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.audio
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 
 /**
@@ -8,11 +10,31 @@ import ntu.ntth.grandsoniq.core.model.Song
 enum class AudioQuality(
     val key: String,
     val label: String,
-    val description: String
+    val description: String,
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int
 ) {
-    NORMAL("normal", "Thường", "128 kbps · Tiết kiệm dữ liệu"),
-    HIGH("high", "Cao", "320 kbps · Cân bằng độ chi tiết"),
-    LOSSLESS("lossless", "Lossless", "Chất lượng gốc phòng thu");
+    NORMAL(
+        key = "normal",
+        label = "Thường",
+        description = "128 kbps · Tiết kiệm dữ liệu",
+        labelRes = R.string.audio_quality_normal_label,
+        descriptionRes = R.string.audio_quality_normal_desc
+    ),
+    HIGH(
+        key = "high",
+        label = "Cao",
+        description = "320 kbps · Cân bằng độ chi tiết",
+        labelRes = R.string.audio_quality_high_label,
+        descriptionRes = R.string.audio_quality_high_desc
+    ),
+    LOSSLESS(
+        key = "lossless",
+        label = "Lossless",
+        description = "Chất lượng gốc phòng thu",
+        labelRes = R.string.audio_quality_lossless_label,
+        descriptionRes = R.string.audio_quality_lossless_desc
+    );
 
     companion object {
         fun fromKey(key: String?): AudioQuality =

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -29,7 +30,8 @@ internal class HomeViewModel @Inject constructor(
     private val offlineRepository: OfflineRepository,
     private val authRepository: AuthRepository,
     private val musicDnaRepository: MusicDnaRepository,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
     var state by mutableStateOf(HomeUiState())
         private set
@@ -148,7 +150,7 @@ internal class HomeViewModel @Inject constructor(
                     isOfflineMode = true,
                     isOfflineEmpty = !hasContent,
                     isShowingCachedData = hasContent,
-                    errorMessage = if (hasContent) null else NetworkErrorMapper.OFFLINE_ERROR_MESSAGE
+                    errorMessage = if (hasContent) null else NetworkErrorMapper.toFriendlyMessage(null, false, appLocaleManager)
                 )
                 return@launch
             }
@@ -179,7 +181,11 @@ internal class HomeViewModel @Inject constructor(
                         errorMessage = if (hasContent) {
                             null
                         } else {
-                            NetworkErrorMapper.toFriendlyMessage(error, networkMonitor.currentStatus().isOnline)
+                            NetworkErrorMapper.toFriendlyMessage(
+                                error,
+                                networkMonitor.currentStatus().isOnline,
+                                appLocaleManager
+                            )
                         }
                     )
                 }

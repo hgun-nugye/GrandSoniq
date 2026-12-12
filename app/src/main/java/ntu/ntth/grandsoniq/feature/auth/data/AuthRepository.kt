@@ -39,6 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toPublisherSafe
@@ -70,7 +71,8 @@ class AuthRepositoryImpl @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     @ApplicationContext private val appContext: Context,
-    private val fcmTokenManager: FcmTokenManager
+    private val fcmTokenManager: FcmTokenManager,
+    private val appLocaleManager: AppLocaleManager
 ) : AuthRepository {
 
     private val repairingUids = ConcurrentHashMap.newKeySet<String>()
@@ -219,7 +221,7 @@ class AuthRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
-                val firebaseUser = result.user ?: error("Không lấy được thông tin tài khoản Firebase")
+                val firebaseUser = result.user ?: error(appLocaleManager.getString(R.string.auth_err_firebase_fetch))
                 syncUserDocument(firebaseUser)
             }.recoverCatching { throw mapAuthException(it) }
         }
@@ -232,7 +234,7 @@ class AuthRepositoryImpl @Inject constructor(
         runCatching {
             val cleanName = displayName.trim()
             val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
-            val firebaseUser = result.user ?: error("Không tạo được tài khoản Firebase")
+            val firebaseUser = result.user ?: error(appLocaleManager.getString(R.string.auth_err_firebase_create))
             if (cleanName.isNotBlank()) {
                 val profileUpdates = UserProfileChangeRequest.Builder()
                     .setDisplayName(cleanName)
@@ -260,7 +262,7 @@ class AuthRepositoryImpl @Inject constructor(
 
                     val result = authDeferred.await()
                     val firebaseUser = result.user
-                        ?: error("Không lấy được thông tin người dùng Facebook từ Firebase")
+                        ?: error(appLocaleManager.getString(R.string.auth_err_firebase_fetch))
                     val fbProfile = fbProfileDeferred.await()
                     val additionalProfile = extractAdditionalFacebookProfile(result.additionalUserInfo?.profile)
 
@@ -306,7 +308,7 @@ class AuthRepositoryImpl @Inject constructor(
                         explicitDisplayName = resolvedName,
                         explicitEmail = resolvedEmail,
                         explicitAvatarUrl = resolvedAvatar,
-                        fallbackName = "Người dùng Facebook"
+                        fallbackName = appLocaleManager.getString(R.string.auth_facebook_user_fallback)
                     )
                 }
             }.recoverCatching { throw mapAuthException(it) }
@@ -317,7 +319,7 @@ class AuthRepositoryImpl @Inject constructor(
             runCatching {
                 val credential = GoogleAuthProvider.getCredential(idToken, null)
                 val result = auth.signInWithCredential(credential).await()
-                val user = result.user ?: error("Không tìm thấy tài khoản Firebase")
+                val user = result.user ?: error(appLocaleManager.getString(R.string.auth_err_firebase_fetch))
                 syncUserDocument(user)
             }
         }
@@ -325,7 +327,7 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                auth.setLanguageCode("vi")
+                auth.setLanguageCode(appLocaleManager.currentLanguageValue().code)
                 auth.sendPasswordResetEmail(email.trim()).await()
                 Unit
             }.recoverCatching { throw mapAuthException(it) }
@@ -335,8 +337,8 @@ class AuthRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val cleanName = displayName.trim()
-                require(cleanName.isNotBlank()) { "Vui lòng nhập tên hiển thị" }
-                val firebaseUser = auth.currentUser ?: error("Bạn chưa đăng nhập")
+                require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.auth_missing_display_name) }
+                val firebaseUser = auth.currentUser ?: error(appLocaleManager.getString(R.string.auth_err_not_signed_in))
                 val profileUpdates = UserProfileChangeRequest.Builder()
                     .setDisplayName(cleanName)
                     .build()
@@ -618,7 +620,7 @@ class AuthRepositoryImpl @Inject constructor(
         explicitDisplayName: String = "",
         explicitEmail: String = "",
         explicitAvatarUrl: String = "",
-        fallbackName: String = "Người dùng"
+        fallbackName: String = appLocaleManager.getString(R.string.auth_default_user_name)
     ): User {
         val userRef = firestore.collection(COLLECTION_USERS).document(firebaseUser.uid)
         val existingSnap = withTimeoutOrNull(6_000L) {
@@ -723,7 +725,7 @@ class AuthRepositoryImpl @Inject constructor(
         return User(
             uid = uid,
             displayName = displayName.orEmpty().ifBlank {
-                email.orEmpty().substringBefore("@").ifBlank { "Người dùng" }
+                email.orEmpty().substringBefore("@").ifBlank { appLocaleManager.getString(R.string.auth_default_user_name) }
             },
             email = email.orEmpty(),
             avatarUrl = choosePreferredAvatar(
@@ -736,31 +738,31 @@ class AuthRepositoryImpl @Inject constructor(
     private fun mapAuthException(error: Throwable): IllegalStateException {
         val message = when (error) {
             is FirebaseAuthUserCollisionException ->
-                "Email này đã được dùng với một phương thức khác. Hãy đăng nhập bằng phương thức đã dùng trước đây, chẳng hạn Google hoặc email và mật khẩu."
+                appLocaleManager.getString(R.string.auth_err_user_collision)
 
             is FirebaseAuthWeakPasswordException ->
-                "Mật khẩu quá yếu. Vui lòng chọn mật khẩu tối thiểu 6 ký tự."
+                appLocaleManager.getString(R.string.auth_err_weak_password)
 
             is FirebaseAuthInvalidCredentialsException ->
-                "Thông tin đăng nhập không hợp lệ hoặc phiên Facebook đã hết hạn."
+                appLocaleManager.getString(R.string.auth_err_invalid_credentials)
 
             is FirebaseAuthInvalidUserException ->
-                "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa."
+                appLocaleManager.getString(R.string.auth_err_invalid_user)
 
             is FirebaseNetworkException ->
-                "Không có kết nối mạng. Vui lòng kiểm tra Internet và thử lại."
+                appLocaleManager.getString(R.string.auth_err_network)
 
             is FirebaseAuthException -> when (error.errorCode) {
                 "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
-                    "Email này đã được dùng với một phương thức khác. Hãy đăng nhập bằng phương thức đã dùng trước đây."
+                    appLocaleManager.getString(R.string.auth_err_different_credential)
 
                 "ERROR_OPERATION_NOT_ALLOWED" ->
-                    "Phương thức đăng nhập này chưa được kích hoạt trên hệ thống."
+                    appLocaleManager.getString(R.string.auth_err_operation_not_allowed)
 
-                else -> error.localizedMessage ?: "Lỗi xác thực (${error.errorCode})."
+                else -> error.localizedMessage ?: appLocaleManager.getString(R.string.auth_err_code, error.errorCode)
             }
 
-            else -> error.localizedMessage ?: "Xác thực thất bại. Vui lòng thử lại."
+            else -> error.localizedMessage ?: appLocaleManager.getString(R.string.auth_err_generic)
         }
         return IllegalStateException(message, error)
     }

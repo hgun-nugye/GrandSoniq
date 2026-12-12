@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.core.ui
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -154,15 +156,28 @@ fun SwipeToQueueRow(
 }
 
 suspend fun showQueueAddedSnackbar(
+    context: Context,
     snackbarHostState: SnackbarHostState,
     song: Song,
     result: QueueAddResult,
     onUndo: () -> Unit
 ) {
     val (message, type, actionLabel) = when (result) {
-        QueueAddResult.ADDED_TO_QUEUE -> Triple("Đã thêm vào hàng đợi", FeedbackType.SUCCESS, "Hoàn tác")
-        QueueAddResult.STARTED_PLAYBACK -> Triple("Đang phát \"${song.title}\"", FeedbackType.INFO, null)
-        QueueAddResult.ALREADY_IN_QUEUE -> Triple("\"${song.title}\" đã có trong hàng đợi", FeedbackType.WARNING, null)
+        QueueAddResult.ADDED_TO_QUEUE -> Triple(
+            context.getString(R.string.queue_added),
+            FeedbackType.SUCCESS,
+            context.getString(R.string.common_undo)
+        )
+        QueueAddResult.STARTED_PLAYBACK -> Triple(
+            context.getString(R.string.queue_started_playback, song.title),
+            FeedbackType.INFO,
+            null
+        )
+        QueueAddResult.ALREADY_IN_QUEUE -> Triple(
+            context.getString(R.string.queue_already_in_queue, song.title),
+            FeedbackType.WARNING,
+            null
+        )
     }
     val snackbarResult = snackbarHostState.showFeedback(
         message = message,

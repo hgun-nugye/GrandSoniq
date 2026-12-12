@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.common
 
+import android.content.Context
+import ntu.ntth.grandsoniq.R
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -37,6 +39,48 @@ object GrandSoniqShareLinks {
 
     fun songUrl(songId: String): String =
         "$BASE_HTTPS_URL/song/${encode(songId.ifBlank { "unknown" })}"
+
+    fun playlistShareText(
+        context: Context,
+        playlistName: String,
+        playlistId: String,
+        ownerName: String = "",
+        isCollabInvite: Boolean = false
+    ): String {
+        val url = playlistUrl(playlistId, isCollabInvite)
+        val cleanName = playlistName.ifBlank { context.getString(R.string.share_playlist_fallback) }
+        return when {
+            isCollabInvite -> context.getString(R.string.share_collab_playlist_invite, cleanName, url)
+            ownerName.isNotBlank() -> context.getString(R.string.share_playlist_by_owner, cleanName, ownerName, url)
+            else -> context.getString(R.string.share_playlist_simple, cleanName, url)
+        }
+    }
+
+    fun albumShareText(context: Context, title: String, artistName: String, albumId: String): String {
+        val url = albumUrl(albumId)
+        val cleanTitle = title.ifBlank { context.getString(R.string.share_album_fallback) }
+        return if (artistName.isNotBlank()) {
+            context.getString(R.string.share_album_by_artist, cleanTitle, artistName, url)
+        } else {
+            context.getString(R.string.share_album_simple, cleanTitle, url)
+        }
+    }
+
+    fun artistShareText(context: Context, artistName: String, artistId: String): String {
+        val url = artistUrl(artistId)
+        val cleanArtist = artistName.ifBlank { context.getString(R.string.share_artist_fallback) }
+        return context.getString(R.string.share_artist_text, cleanArtist, url)
+    }
+
+    fun songShareText(context: Context, title: String, artistName: String, songId: String): String {
+        val url = songUrl(songId)
+        val cleanTitle = title.ifBlank { context.getString(R.string.share_song_fallback) }
+        return if (artistName.isNotBlank()) {
+            context.getString(R.string.share_song_with_artist, cleanTitle, artistName, url)
+        } else {
+            context.getString(R.string.share_song_simple, cleanTitle, url)
+        }
+    }
 
     fun playlistShareText(
         playlistName: String,

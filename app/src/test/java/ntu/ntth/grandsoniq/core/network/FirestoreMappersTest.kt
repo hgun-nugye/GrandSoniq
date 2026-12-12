@@ -214,4 +214,30 @@ class FirestoreMappersTest {
         assertEquals("editor_1", playlist.lastEditedBy)
         assertEquals(listOf("s1", "s2"), playlist.songIds)
     }
+
+    @Test
+    fun `mapToUserSettings parses language_code while preserving legacy fields`() {
+        val enSettings = mapToUserSettings(
+            mapOf(
+                "language_code" to "en",
+                "audio_quality" to "lossless",
+                "wifi_only_download" to false,
+                "data_saver" to true,
+                "notif_new_releases" to false
+            )
+        )
+        assertEquals("en", enSettings.languageCode)
+        assertEquals("lossless", enSettings.audioQuality)
+        assertEquals(false, enSettings.wifiOnlyDownload)
+        assertEquals(true, enSettings.dataSaver)
+        assertEquals(false, enSettings.notifNewReleases)
+
+        val fallbackSettings = mapToUserSettings(
+            mapOf(
+                "audio_quality" to "high"
+            )
+        )
+        assertEquals("vi", fallbackSettings.languageCode)
+        assertEquals("high", fallbackSettings.audioQuality)
+    }
 }

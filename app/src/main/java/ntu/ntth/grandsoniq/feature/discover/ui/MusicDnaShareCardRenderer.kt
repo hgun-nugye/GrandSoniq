@@ -52,6 +52,7 @@ internal object MusicDnaShareCardRenderer {
             val output = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
             drawWrappedCard(
+                context = context,
                 canvas = canvas,
                 dna = dna,
                 heroBitmap = heroBitmap ?: fallbackLogo
@@ -93,6 +94,7 @@ internal object MusicDnaShareCardRenderer {
     }
 
     private fun drawWrappedCard(
+        context: Context,
         canvas: Canvas,
         dna: WeeklyMusicDna,
         heroBitmap: Bitmap?
@@ -232,8 +234,8 @@ internal object MusicDnaShareCardRenderer {
         val colWidth = 442f
         val listHeaderY = 890f
 
-        canvas.drawText("Nghệ sĩ nghe nhiều nhất", leftX, listHeaderY, labelPaint)
-        canvas.drawText("Bài hát nghe nhiều nhất", rightX, listHeaderY, labelPaint)
+        canvas.drawText(context.getString(R.string.dna_card_top_artists), leftX, listHeaderY, labelPaint)
+        canvas.drawText(context.getString(R.string.dna_card_top_songs), rightX, listHeaderY, labelPaint)
 
         val artists = dna.topArtists.take(5)
         val songs = dna.topSongs.take(5)
@@ -251,17 +253,19 @@ internal object MusicDnaShareCardRenderer {
 
         // 5. Hàng chỉ số dưới: Số phút đã nghe & Thể loại nghe nhiều nhất
         val metricsLabelY = 1410f
-        canvas.drawText("Số phút đã nghe", leftX, metricsLabelY, labelPaint)
-        canvas.drawText("Thể loại nghe nhiều nhất", rightX, metricsLabelY, labelPaint)
+        canvas.drawText(context.getString(R.string.dna_card_minutes), leftX, metricsLabelY, labelPaint)
+        canvas.drawText(context.getString(R.string.dna_card_top_genre), rightX, metricsLabelY, labelPaint)
 
-        val numberFormatter = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"))
+        val currentLocale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        val numberFormatter = NumberFormat.getNumberInstance(currentLocale)
         val minutesDisplay = when {
             dna.totalMinutes > 0L -> numberFormatter.format(dna.totalMinutes)
             dna.totalSeconds > 0L -> "< 1"
             else -> numberFormatter.format(dna.totalPlays)
         }
+        val multiGenreLabel = context.getString(R.string.dna_multi_genre)
         val topGenreDisplay = TextUtils.ellipsize(
-            dna.topGenre?.genre?.ifBlank { "Đa thể loại" } ?: "Đa thể loại",
+            dna.topGenre?.genre?.ifBlank { multiGenreLabel } ?: multiGenreLabel,
             metricValuePaint,
             colWidth,
             TextUtils.TruncateAt.END

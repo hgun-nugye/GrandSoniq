@@ -22,11 +22,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.discover.data.VoiceSpeechManager
 
 private val SheetBg = Color(0xFF191E1B)
@@ -52,9 +54,10 @@ internal fun rememberVoiceSearchController(
     val currentOnLiveUpdate by rememberUpdatedState(onTextLiveUpdate)
     val currentOnFinalResult by rememberUpdatedState(onFinalResult)
 
+    val listeningDefault = stringResource(R.string.voice_listening)
     var isSheetVisible by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf("Đang lắng nghe...") }
+    var statusText by remember { mutableStateOf(listeningDefault) }
     var rmsLevel by remember { mutableFloatStateOf(0f) }
 
     DisposableEffect(Unit) {
@@ -69,7 +72,7 @@ internal fun rememberVoiceSearchController(
     }
 
     fun beginListening() {
-        statusText = "Đang nghe... Hãy nói tên bài hát hoặc ca sĩ"
+        statusText = context.getString(R.string.voice_prompt)
         rmsLevel = 0f
         isRecording = true
         isSheetVisible = true
@@ -101,7 +104,11 @@ internal fun rememberVoiceSearchController(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) beginListening()
-        else Toast.makeText(context, "Cần cấp quyền Micro để tìm kiếm bằng giọng nói", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(
+            context,
+            context.getString(R.string.voice_mic_toast),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     val startAction = {
@@ -134,7 +141,7 @@ internal fun rememberVoiceSearchController(
                         IconButton(onClick = { closeSheet() }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Đóng",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = SheetMuted
                             )
                         }
@@ -185,7 +192,7 @@ internal fun rememberVoiceSearchController(
                         ) {
                             Icon(
                                 imageVector = if (isRecording) Icons.Default.Check else Icons.Default.Mic,
-                                contentDescription = "Thu âm",
+                                contentDescription = stringResource(R.string.voice_record_desc),
                                 tint = if (isRecording) Color(0xFF101311) else SheetAccent,
                                 modifier = Modifier.size(32.dp)
                             )

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,6 +67,30 @@ class UserPreferences @Inject constructor(
             premiumUpdatesEnabled = prefs[KEY_NOTIF_PREMIUM] ?: true,
             systemAnnouncementsEnabled = prefs[KEY_NOTIF_SYSTEM] ?: true
         )
+    }
+
+    val languageCode: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[KEY_LANGUAGE_CODE]
+    }
+
+    suspend fun getOrInitializeLanguageCode(detectedDefault: String): String {
+        var resolved = AppLanguage.fromCode(detectedDefault).code
+        dataStore.edit { prefs ->
+            val existing = AppLanguage.fromCodeOrNull(prefs[KEY_LANGUAGE_CODE])
+            if (existing != null) {
+                resolved = existing.code
+            } else {
+                prefs[KEY_LANGUAGE_CODE] = resolved
+            }
+        }
+        return resolved
+    }
+
+    suspend fun setLanguageCode(code: String) {
+        val normalized = AppLanguage.fromCode(code).code
+        dataStore.edit { prefs ->
+            prefs[KEY_LANGUAGE_CODE] = normalized
+        }
     }
 
     suspend fun updateNotificationSettings(
@@ -136,6 +161,8 @@ class UserPreferences @Inject constructor(
             booleanPreferencesKey("notif_premium_enabled")
         private val KEY_NOTIF_SYSTEM =
             booleanPreferencesKey("notif_system_enabled")
+        private val KEY_LANGUAGE_CODE =
+            stringPreferencesKey("language_code")
     }
 }
 

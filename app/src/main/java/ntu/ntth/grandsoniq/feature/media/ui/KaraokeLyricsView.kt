@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
@@ -106,7 +108,9 @@ fun KaraokeLyricsRoute(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, event.shareText)
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ bài hát"))
+                    context.startActivity(
+                        Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser))
+                    )
                 }
             }
         }
@@ -188,7 +192,7 @@ fun KaraokeLyricsScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Quay lại trình phát",
+                    contentDescription = stringResource(R.string.lyrics_back_to_player),
                     tint = GrandSoniqTextPrimary
                 )
             }
@@ -200,7 +204,7 @@ fun KaraokeLyricsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = song?.title ?: "Lời bài hát",
+                    text = song?.title ?: stringResource(R.string.lyrics_title),
                     color = GrandSoniqTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -244,7 +248,7 @@ fun KaraokeLyricsScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Chưa có lời bài hát cho ca khúc này",
+                        text = stringResource(R.string.lyrics_empty_title),
                         color = GrandSoniqTextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -252,7 +256,7 @@ fun KaraokeLyricsScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Hãy chọn một bài hát có lời đồng bộ hoặc quay lại màn hình Đang phát.",
+                        text = stringResource(R.string.lyrics_empty_desc),
                         color = GrandSoniqTextMuted,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center
@@ -310,7 +314,7 @@ fun KaraokeLyricsScreen(
                     color = GrandSoniqElevated
                 ) {
                     Text(
-                        text = "Về đoạn đang phát",
+                        text = stringResource(R.string.lyrics_jump_to_current),
                         color = GrandSoniqAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -534,7 +538,7 @@ private fun LyricsMiniTransportBar(
             IconButton(onClick = onShare) {
                 Icon(
                     imageVector = Icons.Rounded.Share,
-                    contentDescription = "Chia sẻ",
+                    contentDescription = stringResource(R.string.common_share),
                     tint = GrandSoniqTextMuted
                 )
             }
@@ -543,7 +547,7 @@ private fun LyricsMiniTransportBar(
                 IconButton(onClick = onSkipPrevious) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Bài trước",
+                        contentDescription = stringResource(R.string.lyrics_prev_desc),
                         tint = GrandSoniqTextPrimary
                     )
                 }
@@ -560,7 +564,11 @@ private fun LyricsMiniTransportBar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
+                            contentDescription = if (isPlaying) {
+                                stringResource(R.string.common_pause)
+                            } else {
+                                stringResource(R.string.common_play)
+                            },
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -571,7 +579,7 @@ private fun LyricsMiniTransportBar(
                 IconButton(onClick = onSkipNext) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Bài tiếp theo",
+                        contentDescription = stringResource(R.string.common_next_track),
                         tint = GrandSoniqTextPrimary
                     )
                 }

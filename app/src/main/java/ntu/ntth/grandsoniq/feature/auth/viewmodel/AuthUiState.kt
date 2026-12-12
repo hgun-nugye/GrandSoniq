@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
+
 enum class AuthMode {
     LOGIN,
     REGISTER
@@ -16,5 +18,6 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val showForgotPasswordDialog: Boolean = false,
-    val resetPasswordEmail: String = ""
+    val resetPasswordEmail: String = "",
+    val language: AppLanguage = AppLanguage.VI
 )

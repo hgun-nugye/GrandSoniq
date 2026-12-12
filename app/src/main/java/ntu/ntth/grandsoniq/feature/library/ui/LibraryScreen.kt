@@ -257,7 +257,7 @@ fun LibraryScreen(
             textContentColor = GrandSoniqTextMuted,
             title = {
                 Text(
-                    text = state.user.displayName.ifBlank { "Tài khoản GrandSoniq" },
+                    text = state.user.displayName.ifBlank { stringResource(R.string.library_account_title) },
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -277,7 +277,7 @@ fun LibraryScreen(
                         },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
+                        Text(stringResource(R.string.library_switch_account), color = GrandSoniqAccent)
                     }
                 }
             },
@@ -288,12 +288,16 @@ fun LibraryScreen(
                         viewModel.signOut()
                     }
                 ) {
-                    Text("Đăng xuất", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.common_sign_out),
+                        color = GrandSoniqAccent,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAccountDialog = false }) {
-                    Text("Đóng", color = GrandSoniqTextMuted)
+                    Text(stringResource(R.string.common_close), color = GrandSoniqTextMuted)
                 }
             }
         )
@@ -389,14 +393,14 @@ internal fun LibraryContent(
                     IconButton(onClick = onToggleSearch) {
                         Icon(
                             imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
-                            contentDescription = "Tìm trong thư viện",
+                            contentDescription = stringResource(R.string.library_search_desc),
                             tint = GrandSoniqTextPrimary
                         )
                     }
                     IconButton(onClick = onOpenCreatePlaylist) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Tạo playlist mới",
+                            contentDescription = stringResource(R.string.library_create_playlist_desc),
                             tint = GrandSoniqTextPrimary
                         )
                     }
@@ -418,14 +422,23 @@ internal fun LibraryContent(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Tìm trong thư viện...", color = GrandSoniqTextMuted) },
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.library_search_placeholder),
+                            color = GrandSoniqTextMuted
+                        )
+                    },
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null, tint = GrandSoniqTextMuted)
                     },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Xóa", tint = GrandSoniqTextMuted)
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.common_delete),
+                                    tint = GrandSoniqTextMuted
+                                )
                             }
                         }
                     },
@@ -462,7 +475,7 @@ internal fun LibraryContent(
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = filter.label,
+                            text = stringResource(filter.labelRes),
                             color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
@@ -503,8 +516,8 @@ internal fun LibraryContent(
                     OfflineEmptyState(
                         onOpenDownloads = onOpenOffline,
                         onRetry = onRetry,
-                        title = "Thư viện trực tuyến đang ngoại tuyến",
-                        subtitle = "Bạn vẫn có thể nghe nhạc đã tải xuống hoặc chuyển sang mục Trên máy."
+                        title = stringResource(R.string.library_offline_title),
+                        subtitle = stringResource(R.string.library_offline_subtitle)
                     )
                 } else {
                     ErrorStateView(
@@ -543,8 +556,8 @@ internal fun LibraryContent(
         if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
             item {
                 LibrarySectionHeader(
-                    title = "Playlist",
-                    trailingAction = "Tạo mới",
+                    title = stringResource(R.string.library_filter_playlists),
+                    trailingAction = stringResource(R.string.library_create_new_action),
                     onTrailingClick = onOpenCreatePlaylist
                 )
             }
@@ -552,9 +565,9 @@ internal fun LibraryContent(
                 item {
                     EmptyFilterMessage(
                         if (query.isNotBlank()) {
-                            "Không tìm thấy playlist cá nhân phù hợp."
+                            stringResource(R.string.library_empty_playlist_filter)
                         } else {
-                            "Bạn chưa có playlist cá nhân nào. Nhấn Tạo playlist mới để bắt đầu."
+                            stringResource(R.string.library_empty_playlist)
                         }
                     )
                 }
@@ -569,7 +582,7 @@ internal fun LibraryContent(
         }
 
         if ((showAll || state.selectedFilter == LibraryFilter.ALBUMS) && filteredAlbums.isNotEmpty()) {
-            item { LibrarySectionHeader(title = "Album đã lưu") }
+            item { LibrarySectionHeader(title = stringResource(R.string.library_section_saved_albums)) }
             items(filteredAlbums, key = { "alb_${it.id}" }) { album ->
                 AlbumRowItem(
                     album = album,
@@ -579,7 +592,7 @@ internal fun LibraryContent(
         }
 
         if ((showAll || state.selectedFilter == LibraryFilter.ARTISTS) && filteredArtists.isNotEmpty()) {
-            item { LibrarySectionHeader(title = "Nghệ sĩ đang theo dõi") }
+            item { LibrarySectionHeader(title = stringResource(R.string.library_section_following_artists)) }
             items(filteredArtists, key = { "art_${it.id}" }) { artist ->
                 ArtistRowItem(
                     artist = artist,
@@ -591,7 +604,7 @@ internal fun LibraryContent(
         if (state.selectedFilter == LibraryFilter.FAVORITES) {
             if (filteredFavorites.isEmpty()) {
                 item {
-                    EmptyFilterMessage("Chưa có bài hát yêu thích nào.")
+                    EmptyFilterMessage(stringResource(R.string.library_empty_favorites))
                 }
             } else {
                 items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
@@ -623,7 +636,7 @@ internal fun LibraryContent(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Nghe gần đây",
+                        text = stringResource(R.string.library_recent_title),
                         color = GrandSoniqTextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -662,7 +675,7 @@ internal fun LibraryContent(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Nhạc trên thiết bị (${filteredLocal.size})",
+                            text = stringResource(R.string.library_local_title, filteredLocal.size),
                             color = GrandSoniqTextPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
@@ -678,7 +691,11 @@ internal fun LibraryContent(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (state.hasLocalAudioPermission) "Quét máy" else "Cấp quyền",
+                            text = if (state.hasLocalAudioPermission) {
+                                stringResource(R.string.library_scan_device)
+                            } else {
+                                stringResource(R.string.library_grant_permission)
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -715,9 +732,9 @@ internal fun LibraryContent(
                 item {
                     EmptyFilterMessage(
                         if (state.hasScannedLocal) {
-                            "Không tìm thấy tệp nhạc nào trong bộ nhớ thiết bị."
+                            stringResource(R.string.library_local_empty_found)
                         } else {
-                            "Nhấn \"Quét nhạc\" để tìm các bài hát có sẵn trên thiết bị."
+                            stringResource(R.string.library_local_empty_prompt)
                         }
                     )
                 }
@@ -765,7 +782,7 @@ internal fun LibraryContent(
                         if (isPlaying) {
                             Icon(
                                 imageVector = Icons.Filled.Equalizer,
-                                contentDescription = "Đang phát",
+                                contentDescription = stringResource(R.string.common_playing),
                                 tint = GrandSoniqAccent,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -800,7 +817,7 @@ internal fun LocalMusicPermissionDialog(
         titleContentColor = GrandSoniqTextPrimary,
         title = {
             Text(
-                text = "Cấp quyền đọc nhạc?",
+                text = stringResource(R.string.library_local_perm_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -808,9 +825,9 @@ internal fun LocalMusicPermissionDialog(
         text = {
             Text(
                 text = if (permanentlyDenied) {
-                    "Quyền truy cập âm thanh đang tắt. Mở Cài đặt thiết bị để bật lại."
+                    stringResource(R.string.library_local_perm_permanently_denied)
                 } else {
-                    "Cho phép GrandSoniq quét và phát các tệp nhạc có sẵn trên máy."
+                    stringResource(R.string.library_local_perm_rationale)
                 },
                 color = GrandSoniqTextPrimary,
                 fontSize = 14.sp,
@@ -827,14 +844,18 @@ internal fun LocalMusicPermissionDialog(
                 )
             ) {
                 Text(
-                    text = if (permanentlyDenied) "Mở Cài đặt" else "Cho phép",
+                    text = if (permanentlyDenied) {
+                        stringResource(R.string.library_open_settings)
+                    } else {
+                        stringResource(R.string.library_allow)
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Để sau", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.library_later), color = GrandSoniqTextMuted)
             }
         }
     )
@@ -876,9 +897,9 @@ private fun LocalMusicPermissionCard(
             }
             Text(
                 text = if (isPreviouslyDenied) {
-                    "Quyền quét nhạc đang bị tắt"
+                    stringResource(R.string.library_local_card_title_denied)
                 } else {
-                    "Cần cấp quyền truy cập nhạc"
+                    stringResource(R.string.library_local_card_title_needed)
                 },
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
@@ -887,7 +908,7 @@ private fun LocalMusicPermissionCard(
         }
 
         Text(
-            text = "Cấp quyền đọc tệp âm thanh để hiển thị và phát danh sách bài hát lưu trên máy. Bạn cũng có thể bật lại quyền này sau trong Cài đặt hồ sơ người dùng.",
+            text = stringResource(R.string.library_local_card_desc),
             color = GrandSoniqTextMuted,
             fontSize = 13.sp,
             lineHeight = 19.sp
@@ -908,7 +929,11 @@ private fun LocalMusicPermissionCard(
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cấp quyền", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.library_grant_permission),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
             OutlinedButton(
                 onClick = onOpenSettings,
@@ -921,7 +946,7 @@ private fun LocalMusicPermissionCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Cài đặt", fontSize = 13.sp)
+                Text(stringResource(R.string.library_settings_btn), fontSize = 13.sp)
             }
         }
     }
@@ -960,13 +985,13 @@ private fun LikedSongsCard(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Bài hát đã thích",
+                text = stringResource(R.string.library_liked_songs_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "$count bài hát",
+                text = stringResource(R.string.home_album_tracks_count, count),
                 color = GrandSoniqTextMuted,
                 fontSize = 13.sp
             )
@@ -982,7 +1007,7 @@ private fun LikedSongsCard(
             ) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Phát nhạc đã thích",
+                    contentDescription = stringResource(R.string.library_play_liked_desc),
                     tint = GrandSoniqOnAccent,
                     modifier = Modifier.size(22.dp)
                 )
@@ -998,15 +1023,19 @@ private fun DownloadsSummaryCard(
     downloadedBytes: Long,
     onClick: () -> Unit
 ) {
+    val countText = stringResource(R.string.home_album_tracks_count, downloadedCount)
+    val downloadingText = if (downloadingCount > 0) {
+        stringResource(R.string.library_downloading_inline, downloadingCount)
+    } else {
+        ""
+    }
     val subtitle = buildString {
-        append("$downloadedCount bài hát")
+        append(countText)
         if (downloadedBytes > 0L) {
             append(" · ")
             append(StorageManager.formatSize(downloadedBytes))
         }
-        if (downloadingCount > 0) {
-            append(" · Đang tải $downloadingCount")
-        }
+        append(downloadingText)
     }
     Row(
         modifier = Modifier
@@ -1035,7 +1064,7 @@ private fun DownloadsSummaryCard(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Nhạc đã tải xuống",
+                text = stringResource(R.string.library_downloaded_music_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1050,7 +1079,7 @@ private fun DownloadsSummaryCard(
         }
         Icon(
             imageVector = Icons.Outlined.ChevronRight,
-            contentDescription = "Mở quản lý tải xuống",
+            contentDescription = stringResource(R.string.library_open_downloads_desc),
             tint = GrandSoniqTextMuted,
             modifier = Modifier.size(22.dp)
         )
@@ -1126,19 +1155,23 @@ private fun PlaylistRowItem(
                 if (playlist.isCollaborative) {
                     Icon(
                         imageVector = Icons.Outlined.Group,
-                        contentDescription = "Cộng tác",
+                        contentDescription = stringResource(R.string.library_collab_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(14.dp)
                     )
                 }
+                val visibilityLabel = stringResource(
+                    if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                )
                 Icon(
                     imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
-                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                    contentDescription = visibilityLabel,
                     tint = GrandSoniqTextMuted,
                     modifier = Modifier.size(13.dp)
                 )
+                val countLabel = stringResource(R.string.home_playlist_songs_count, playlist.songIds.size)
                 Text(
-                    text = "${if (playlist.isPublic) "Công khai" else "Riêng tư"} · ${playlist.songIds.size} bài",
+                    text = "$visibilityLabel · $countLabel",
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -1183,7 +1216,7 @@ private fun AlbumRowItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Album · ${album.artistName} · ${album.songIds.size} bài",
+                text = stringResource(R.string.library_album_subtitle, album.artistName, album.songIds.size),
                 color = GrandSoniqTextMuted,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -1233,14 +1266,17 @@ private fun ArtistRowItem(
                 if (artist.isVerified) {
                     Icon(
                         imageVector = Icons.Filled.Verified,
-                        contentDescription = "Nghệ sĩ xác minh",
+                        contentDescription = stringResource(R.string.album_verified_artist_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(15.dp)
                     )
                 }
             }
             Text(
-                text = "Nghệ sĩ · ${DateTimeUtils.formatFollowerCount(artist.followerCount)} người theo dõi",
+                text = stringResource(
+                    R.string.library_artist_subtitle,
+                    DateTimeUtils.formatFollowerCount(LocalContext.current, artist.followerCount)
+                ),
                 color = GrandSoniqTextMuted,
                 fontSize = 12.sp
             )

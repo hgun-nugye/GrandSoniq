@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
 import javax.inject.Inject
@@ -21,7 +23,8 @@ internal data class MusicDnaUiState(
 
 @HiltViewModel
 internal class MusicDnaViewModel @Inject constructor(
-    private val musicDnaRepository: MusicDnaRepository
+    private val musicDnaRepository: MusicDnaRepository,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MusicDnaUiState())
@@ -41,7 +44,8 @@ internal class MusicDnaViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải Music DNA tuần"
+                            errorMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.dna_load_failed)
                         )
                     }
                 }
@@ -55,7 +59,8 @@ internal class MusicDnaViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải Music DNA tuần"
+                            errorMessage = err.localizedMessage
+                                ?: appLocaleManager.getString(R.string.dna_load_failed)
                         )
                     }
                 }

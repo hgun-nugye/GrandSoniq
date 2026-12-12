@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -48,7 +50,8 @@ sealed interface ProfileUiEvent {
 class ProfileViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -125,7 +128,11 @@ class ProfileViewModel @Inject constructor(
 
     fun playRecentSong(song: Song) {
         val queue = _uiState.value.recentSongs.ifEmpty { listOf(song) }
-        playbackController.playSong(song, queue, sourceTitle = "Đã nghe gần đây")
+        playbackController.playSong(
+            song,
+            queue,
+            sourceTitle = appLocaleManager.getString(R.string.profile_recent_source)
+        )
         viewModelScope.launch { libraryRepository.recordSongPlayed(song.id) }
     }
 
@@ -140,7 +147,7 @@ class ProfileViewModel @Inject constructor(
     fun updateDisplayName(newName: String) {
         val clean = newName.trim()
         if (clean.isBlank()) {
-            _uiState.update { it.copy(feedbackMessage = "Vui lòng nhập tên hiển thị") }
+            _uiState.update { it.copy(feedbackMessage = appLocaleManager.getString(R.string.auth_missing_display_name)) }
             return
         }
         viewModelScope.launch {
@@ -152,7 +159,7 @@ class ProfileViewModel @Inject constructor(
                             isSaving = false,
                             user = updated,
                             showEditDialog = false,
-                            feedbackMessage = "Đã cập nhật hồ sơ"
+                            feedbackMessage = appLocaleManager.getString(R.string.profile_updated_msg)
                         )
                     }
                 }
@@ -160,7 +167,7 @@ class ProfileViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            feedbackMessage = err.localizedMessage ?: "Không thể cập nhật hồ sơ"
+                            feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.profile_update_failed_msg)
                         )
                     }
                 }
@@ -187,7 +194,7 @@ class ProfileViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        feedbackMessage = err.localizedMessage ?: "Không thể tạo playlist"
+                        feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.profile_create_playlist_failed_msg)
                     )
                 }
             }

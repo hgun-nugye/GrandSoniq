@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.model.AccountDeletionResult
 import ntu.ntth.grandsoniq.core.model.PersonalDataExportResult
@@ -122,10 +124,10 @@ fun PersonalDataRoute(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching {
-                    context.startActivity(Intent.createChooser(viewIntent, "Mở tệp dữ liệu JSON"))
+                    context.startActivity(Intent.createChooser(viewIntent, context.getString(R.string.privacy_chooser_open_json)))
                 }.onFailure {
                     runCatching {
-                        context.startActivity(Intent.createChooser(shareFallback, "Lưu hoặc chia sẻ tệp JSON"))
+                        context.startActivity(Intent.createChooser(shareFallback, context.getString(R.string.privacy_chooser_save_json)))
                     }
                 }
             },
@@ -133,12 +135,12 @@ fun PersonalDataRoute(
                 val uri = result.shareUriString.toUri()
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
-                    putExtra(Intent.EXTRA_SUBJECT, "Dữ liệu cá nhân GrandSoniq (${result.fileName})")
+                    putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.privacy_chooser_share_subject, result.fileName))
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching {
-                    context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ tệp dữ liệu cá nhân"))
+                    context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.privacy_chooser_share_title)))
                 }
             },
             onOpenDeleteDialog = viewModel::openDeleteIdentityDialog,
@@ -187,12 +189,12 @@ fun PersonalDataScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Quay lại",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
             }
             Text(
-                text = "Quản lý dữ liệu cá nhân",
+                text = stringResource(R.string.privacy_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
@@ -208,24 +210,25 @@ fun PersonalDataScreen(
         ) {
             // 1. Tài khoản sở hữu
             item {
-                PrivacySection(title = "Tài khoản sở hữu") {
+                PrivacySection(title = stringResource(R.string.privacy_owner_section)) {
                     if (state.isSignedIn) {
+                        val tierName = stringResource(state.listeningTier.displayNameRes)
                         PrivacyInfoRow(
-                            title = state.ownerName.ifBlank { "Tài khoản GrandSoniq" },
+                            title = state.ownerName.ifBlank { stringResource(R.string.settings_account_fallback) },
                             subtitle = buildString {
                                 if (state.ownerEmail.isNotBlank()) append("${state.ownerEmail}\n")
-                                append("UID: ${state.ownerUid} · Gói ${state.listeningTier.displayName}")
+                                append(stringResource(R.string.privacy_uid_tier_format, state.ownerUid, tierName))
                             }
                         )
                         PrivacyDivider()
                         PrivacyInfoRow(
-                            title = "Quyền thao tác chính chủ",
-                            subtitle = "Chỉ chủ tài khoản đang đăng nhập mới được yêu cầu xuất hoặc xóa dữ liệu của chính mình."
+                            title = stringResource(R.string.privacy_owner_policy_title),
+                            subtitle = stringResource(R.string.privacy_owner_policy_desc)
                         )
                     } else {
                         PrivacyActionRow(
-                            title = "Chưa đăng nhập (Guest)",
-                            subtitle = "Nhấn để đăng nhập đúng tài khoản sở hữu trước khi xuất hoặc xóa dữ liệu",
+                            title = stringResource(R.string.privacy_signed_out_title),
+                            subtitle = stringResource(R.string.privacy_signed_out_desc),
                             onClick = onOpenAuth
                         )
                     }
@@ -234,22 +237,20 @@ fun PersonalDataScreen(
 
             // 2. Xuất dữ liệu cá nhân
             item {
-                PrivacySection(title = "Xuất dữ liệu cá nhân") {
+                PrivacySection(title = stringResource(R.string.privacy_export_section)) {
                     PrivacyInfoRow(
-                        title = "Dữ liệu trong bản sao (.JSON)",
-                        subtitle = "Hồ sơ tài khoản · Playlist sở hữu & cộng tác · Danh sách yêu thích · Danh sách theo dõi · Cài đặt đồng bộ & thiết bị"
+                        title = stringResource(R.string.privacy_export_content_title),
+                        subtitle = stringResource(R.string.privacy_export_content_desc)
                     )
                     PrivacyDivider()
                     PrivacyActionRow(
-                        title = "Yêu cầu xuất dữ liệu cá nhân",
-                        subtitle = if (state.isExporting) {
-                            "Đang tổng hợp và tạo tệp tải xuống..."
-                        } else {
-                            "Tạo tệp JSON lưu vào thư mục Downloads/GrandSoniq"
-                        },
+                        title = stringResource(R.string.privacy_export_action_title),
+                        subtitle = stringResource(
+                            if (state.isExporting) R.string.privacy_export_progress else R.string.privacy_export_hint
+                        ),
                         enabled = state.isSignedIn && !state.isExporting && !state.isDeletingAccount,
                         isLoading = state.isExporting,
-                        trailingLabel = if (state.isSignedIn) "Xuất" else null,
+                        trailingLabel = if (state.isSignedIn) stringResource(R.string.privacy_export_btn) else null,
                         onClick = onRequestExport
                     )
 
@@ -260,23 +261,28 @@ fun PersonalDataScreen(
                         }
                         PrivacyDivider()
                         PrivacyInfoRow(
-                            title = "Tệp đã tạo: ${result.fileName}",
-                            subtitle = "${StorageManager.formatSize(result.fileSizeBytes)} · Lưu tại ${result.displayLocation}\n" +
-                                "Lúc $exportedTimeText · ${result.summary.playlistCount} playlist, " +
-                                "${result.summary.favoriteSongCount} bài thích, " +
-                                "${result.summary.followingArtistCount + result.summary.followingUserCount} theo dõi",
+                            title = stringResource(R.string.privacy_export_file_title, result.fileName),
+                            subtitle = stringResource(
+                                R.string.privacy_export_file_meta,
+                                StorageManager.formatSize(result.fileSizeBytes),
+                                result.displayLocation,
+                                exportedTimeText,
+                                result.summary.playlistCount,
+                                result.summary.favoriteSongCount,
+                                result.summary.followingArtistCount + result.summary.followingUserCount
+                            ),
                             titleColor = GrandSoniqAccent
                         )
                         PrivacyDivider()
                         PrivacyActionRow(
-                            title = "Mở tệp dữ liệu đã xuất",
-                            subtitle = "Xem trực tiếp hoặc lưu bằng ứng dụng quản lý tệp",
+                            title = stringResource(R.string.privacy_open_export_title),
+                            subtitle = stringResource(R.string.privacy_open_export_desc),
                             onClick = { onOpenExportedFile(result) }
                         )
                         PrivacyDivider()
                         PrivacyActionRow(
-                            title = "Chia sẻ / Lưu sang nơi khác",
-                            subtitle = "Gửi tệp JSON qua các ứng dụng trên thiết bị",
+                            title = stringResource(R.string.privacy_share_export_title),
+                            subtitle = stringResource(R.string.privacy_share_export_desc),
                             onClick = { onShareExportedFile(result) }
                         )
                     }
@@ -285,30 +291,30 @@ fun PersonalDataScreen(
 
             // 3. Xóa tài khoản & Chính sách xử lý
             item {
-                PrivacySection(title = "Xóa tài khoản & Chính sách") {
+                PrivacySection(title = stringResource(R.string.privacy_delete_section)) {
                     PrivacyInfoRow(
-                        title = "Dữ liệu bị xóa trên máy chủ",
-                        subtitle = "${state.deletionPolicyInfo.firestoreDeletionNote}\n" +
-                            "${state.deletionPolicyInfo.storageDeletionNote}\n" +
-                            state.deletionPolicyInfo.authDeletionNote
+                        title = stringResource(R.string.privacy_delete_server_title),
+                        subtitle = "${stringResource(R.string.privacy_policy_firestore)}\n" +
+                            "${stringResource(R.string.privacy_policy_storage)}\n" +
+                            stringResource(R.string.privacy_policy_auth)
                     )
                     PrivacyDivider()
                     PrivacyInfoRow(
-                        title = "Xử lý đăng ký đang hoạt động",
-                        subtitle = state.deletionPolicyInfo.activeSubscriptionPolicyNote
+                        title = stringResource(R.string.privacy_delete_sub_title),
+                        subtitle = stringResource(R.string.privacy_policy_subscription)
                     )
                     PrivacyDivider()
                     PrivacyInfoRow(
-                        title = "Nghĩa vụ lưu giữ dữ liệu pháp lý",
-                        subtitle = state.deletionPolicyInfo.legalRetentionPolicyNote
+                        title = stringResource(R.string.privacy_delete_retention_title),
+                        subtitle = stringResource(R.string.privacy_policy_retention)
                     )
                     PrivacyDivider()
                     PrivacyActionRow(
-                        title = "Yêu cầu xóa tài khoản vĩnh viễn",
-                        subtitle = "Xác nhận danh tính trước khi xử lý qua Cloud Functions máy chủ",
+                        title = stringResource(R.string.privacy_delete_action_title),
+                        subtitle = stringResource(R.string.privacy_delete_action_desc),
                         titleColor = if (state.isSignedIn) DangerRed else GrandSoniqTextMuted,
                         enabled = state.isSignedIn && !state.isDeletingAccount && !state.isExporting,
-                        trailingLabel = if (state.isSignedIn) "Xóa" else null,
+                        trailingLabel = if (state.isSignedIn) stringResource(R.string.common_delete) else null,
                         trailingColor = DangerRed,
                         onClick = onOpenDeleteDialog
                     )
@@ -478,7 +484,7 @@ private fun IdentityVerificationDeleteDialog(
         titleContentColor = GrandSoniqTextPrimary,
         title = {
             Text(
-                text = "Xác nhận danh tính trước khi xóa",
+                text = stringResource(R.string.privacy_delete_dialog_title),
                 color = DangerRed,
                 fontWeight = FontWeight.Bold
             )
@@ -492,13 +498,13 @@ private fun IdentityVerificationDeleteDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Tài khoản: ${state.ownerName.ifBlank { state.ownerEmail }}",
+                            text = stringResource(R.string.privacy_account_label, state.ownerName.ifBlank { state.ownerEmail }),
                             color = GrandSoniqTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Xác thực qua: ${state.identityProviderDescription}",
+                            text = stringResource(R.string.privacy_auth_via_label, state.identityProviderDescription),
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
                         )
@@ -509,13 +515,13 @@ private fun IdentityVerificationDeleteDialog(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Mật khẩu hiện tại") },
+                        label = { Text(stringResource(R.string.privacy_current_password)) },
                         singleLine = true,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             TextButton(onClick = { passwordVisible = !passwordVisible }) {
                                 Text(
-                                    text = if (passwordVisible) "Ẩn" else "Hiện",
+                                    text = stringResource(if (passwordVisible) R.string.privacy_hide_short else R.string.privacy_show_short),
                                     color = GrandSoniqTextMuted,
                                     fontSize = 12.sp
                                 )
@@ -534,7 +540,7 @@ private fun IdentityVerificationDeleteDialog(
                     )
                 } else {
                     Text(
-                        text = "Phiên đăng nhập liên kết sẽ được máy chủ xác minh lại thời gian xác thực trước khi xóa.",
+                        text = stringResource(R.string.privacy_federated_reauth_note),
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp
                     )
@@ -543,7 +549,7 @@ private fun IdentityVerificationDeleteDialog(
                 OutlinedTextField(
                     value = confirmationPhrase,
                     onValueChange = { confirmationPhrase = it },
-                    label = { Text("Nhập '${PersonalDataSecurityGuard.DELETE_CONFIRMATION_PHRASE}' để xác nhận") },
+                    label = { Text(stringResource(R.string.privacy_confirm_phrase_label, PersonalDataSecurityGuard.DELETE_CONFIRMATION_PHRASE)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = DangerRed,
@@ -572,7 +578,7 @@ private fun IdentityVerificationDeleteDialog(
                         )
                     )
                     Text(
-                        text = "Tôi hiểu mọi dữ liệu cá nhân sẽ bị xóa, gói đang hoạt động bị hủy ngay và chứng từ tài chính được ẩn danh lưu giữ 5 năm theo quy định pháp lý.",
+                        text = stringResource(R.string.privacy_delete_ack),
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp,
                         lineHeight = 16.sp
@@ -597,15 +603,15 @@ private fun IdentityVerificationDeleteDialog(
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Đang xóa...", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.privacy_deleting), fontWeight = FontWeight.Bold)
                 } else {
-                    Text("Xóa vĩnh viễn", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.privacy_delete_forever), fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !state.isDeletingAccount) {
-                Text("Hủy", color = GrandSoniqTextMuted)
+                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
             }
         }
     )
@@ -620,7 +626,7 @@ private fun AccountDeletionResultDialog(
         onDismissRequest = onConfirm,
         containerColor = GrandSoniqPanel,
         titleContentColor = GrandSoniqTextPrimary,
-        title = { Text("Kết quả xóa tài khoản", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.privacy_delete_result_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -631,28 +637,46 @@ private fun AccountDeletionResultDialog(
                 )
                 HorizontalDivider(color = GrandSoniqDivider)
                 Text(
-                    text = "• Firestore: ${if (result.firestoreCleaned) "Đã xóa" else "Chưa"} (${result.deletedPlaylistsCount} playlist, rời ${result.leftCollaborativePlaylistsCount} playlist cộng tác, ${result.deletedCommentsCount} bình luận)",
+                    text = stringResource(
+                        R.string.privacy_result_firestore,
+                        stringResource(if (result.firestoreCleaned) R.string.privacy_status_deleted else R.string.privacy_status_not_deleted),
+                        result.deletedPlaylistsCount,
+                        result.leftCollaborativePlaylistsCount,
+                        result.deletedCommentsCount
+                    ),
                     color = GrandSoniqTextPrimary,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = "• Firebase Storage: ${result.storageFilesDeleted} tệp đã xóa (${result.storageStatusNote})",
+                    text = stringResource(
+                        R.string.privacy_result_storage,
+                        result.storageFilesDeleted,
+                        result.storageStatusNote
+                    ),
                     color = GrandSoniqTextPrimary,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = "• Firebase Authentication: ${if (result.authDeleted) "Đã xóa tài khoản & thu hồi token" else "Chưa xóa"}",
+                    text = stringResource(
+                        R.string.privacy_result_auth,
+                        stringResource(if (result.authDeleted) R.string.privacy_result_auth_done else R.string.privacy_result_auth_not_done)
+                    ),
                     color = GrandSoniqTextPrimary,
                     fontSize = 13.sp
                 )
                 Text(
-                    text = "• Đăng ký hoạt động: Đã hủy ${result.cancelledSubscriptionsCount} gói theo chính sách.",
+                    text = stringResource(R.string.privacy_result_subs, result.cancelledSubscriptionsCount),
                     color = GrandSoniqTextPrimary,
                     fontSize = 13.sp
                 )
                 if (result.legalRetentionRecordId.isNotBlank()) {
                     Text(
-                        text = "• Lưu giữ pháp lý: Đã ẩn danh ${result.retainedSubscriptionRecordsCount} chứng từ giao dịch (${result.retentionYears} năm) — Mã hồ sơ: ${result.legalRetentionRecordId}",
+                        text = stringResource(
+                            R.string.privacy_result_retention,
+                            result.retainedSubscriptionRecordsCount,
+                            result.retentionYears,
+                            result.legalRetentionRecordId
+                        ),
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp
                     )
@@ -668,7 +692,7 @@ private fun AccountDeletionResultDialog(
                     contentColor = Color.Black
                 )
             ) {
-                Text("Hoàn tất", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.privacy_result_done), fontWeight = FontWeight.Bold)
             }
         }
     )

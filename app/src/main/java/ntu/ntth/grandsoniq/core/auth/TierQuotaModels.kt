@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.auth
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,9 +55,13 @@ data class TierQuotaConfig(
     }
 }
 
-enum class QuotaType(val fieldKey: String, val displayName: String) {
-    SKIP_SONG("skips_used", "Bỏ qua bài hát"),
-    AI_PLAYLIST("ai_playlists_used", "Tạo AI Playlist")
+enum class QuotaType(
+    val fieldKey: String,
+    val displayName: String,
+    @param:StringRes val displayNameRes: Int
+) {
+    SKIP_SONG("skips_used", "Bỏ qua bài hát", R.string.quota_skip_song),
+    AI_PLAYLIST("ai_playlists_used", "Tạo AI Playlist", R.string.quota_ai_playlist)
 }
 
 /**

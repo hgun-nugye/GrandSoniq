@@ -72,7 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,12 +84,15 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.feature.discover.data.DnaListenerPersona
+import ntu.ntth.grandsoniq.feature.discover.data.DnaPeakHourBucket
 import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedArtist
 import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedGenre
 import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedSong
@@ -196,7 +201,11 @@ internal fun MusicDnaStoryRoute(
                     .align(Alignment.TopEnd)
                     .padding(12.dp)
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "Đóng", tint = GrandSoniqTextPrimary)
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.common_close),
+                    tint = GrandSoniqTextPrimary
+                )
             }
             ErrorStateView(
                 message = state.errorMessage.orEmpty(),
@@ -226,7 +235,7 @@ internal fun MusicDnaStoryRoute(
                                 putExtra(Intent.EXTRA_STREAM, imageUri)
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    "Music DNA tuần của mình trên GrandSoniq"
+                                    context.getString(R.string.dna_share_text)
                                 )
                                 clipData = ClipData.newUri(
                                     context.contentResolver,
@@ -236,12 +245,16 @@ internal fun MusicDnaStoryRoute(
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(
-                                Intent.createChooser(shareIntent, "Chia sẻ thẻ Music DNA")
+                                Intent.createChooser(
+                                    shareIntent,
+                                    context.getString(R.string.dna_share_chooser)
+                                )
                             )
                         }
                         .onFailure { err ->
                             snackbarHostState.showFeedback(
-                                message = err.localizedMessage ?: "Không thể tạo ảnh Music DNA",
+                                message = err.localizedMessage
+                                    ?: context.getString(R.string.dna_share_failed),
                                 type = FeedbackType.ERROR
                             )
                         }
@@ -398,14 +411,14 @@ internal fun MusicDnaStoryScreen(
                         }
                         Column {
                             Text(
-                                text = "GrandSoniq Music DNA",
+                                text = stringResource(R.string.dna_header_title),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             if (dna.weekRangeLabel.isNotBlank()) {
                                 Text(
-                                    text = "Tuần ${dna.weekRangeLabel}",
+                                    text = stringResource(R.string.dna_week_label, dna.weekRangeLabel),
                                     color = GrandSoniqTextMuted,
                                     fontSize = 11.sp
                                 )
@@ -427,7 +440,7 @@ internal fun MusicDnaStoryScreen(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Outlined.Share,
-                                        contentDescription = "Chia sẻ ảnh Music DNA",
+                                        contentDescription = stringResource(R.string.dna_share_btn_desc),
                                         tint = currentTheme.primary
                                     )
                                 }
@@ -436,7 +449,7 @@ internal fun MusicDnaStoryScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "Đóng",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = GrandSoniqTextPrimary
                             )
                         }
@@ -505,7 +518,7 @@ internal fun MusicDnaStoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Vuốt ngang hoặc chạm cạnh để chuyển trang",
+                        text = stringResource(R.string.dna_swipe_hint),
                         color = GrandSoniqTextMuted,
                         fontSize = 11.sp
                     )
@@ -591,9 +604,9 @@ private fun OverviewStorySlide(
     ) {
         Text(
             text = if (dna.userDisplayName.isNotBlank()) {
-                "Tuần âm nhạc của ${dna.userDisplayName}"
+                stringResource(R.string.dna_user_week_title, dna.userDisplayName)
             } else {
-                "Tuần âm nhạc của bạn"
+                stringResource(R.string.dna_your_week_title)
             },
             color = theme.primary,
             fontSize = 15.sp,
@@ -602,14 +615,14 @@ private fun OverviewStorySlide(
 
         if (!dna.hasData) {
             Text(
-                text = "Chưa có dữ liệu nghe nhạc trong tuần này",
+                text = stringResource(R.string.dna_empty_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 28.sp,
                 lineHeight = 34.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Hãy phát những bài hát bạn yêu thích để GrandSoniq tổng hợp thời lượng nghe, nghệ sĩ nổi bật và gu thể loại thực tế của bạn theo từng tuần.",
+                text = stringResource(R.string.dna_empty_desc),
                 color = GrandSoniqTextMuted,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
@@ -625,21 +638,27 @@ private fun OverviewStorySlide(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Hồ sơ gu nhạc đã lưu",
+                            text = stringResource(R.string.dna_saved_taste_title),
                             color = theme.primary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                         if (dna.selectedFavoriteArtistsCount > 0) {
                             Text(
-                                text = "• ${dna.selectedFavoriteArtistsCount} nghệ sĩ yêu thích đã chọn",
+                                text = stringResource(
+                                    R.string.dna_saved_artists_count,
+                                    dna.selectedFavoriteArtistsCount
+                                ),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 13.sp
                             )
                         }
                         if (dna.favoriteSongsCount > 0) {
                             Text(
-                                text = "• ${dna.favoriteSongsCount} bài hát đã thả tim",
+                                text = stringResource(
+                                    R.string.dna_saved_fav_songs_count,
+                                    dna.favoriteSongsCount
+                                ),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 13.sp
                             )
@@ -656,16 +675,19 @@ private fun OverviewStorySlide(
                 ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
             ) {
-                Text("Khám phá âm nhạc ngay", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dna_explore_now), fontWeight = FontWeight.Bold)
             }
         } else {
             val timeHero = when {
-                dna.totalMinutes > 0L -> "${formatCount(dna.totalMinutes)} phút"
-                dna.totalSeconds > 0L -> "${dna.totalSeconds} giây"
-                else -> "${dna.totalPlays} lượt phát"
+                dna.totalMinutes > 0L -> stringResource(
+                    R.string.dna_hero_minutes,
+                    formatCount(dna.totalMinutes)
+                )
+                dna.totalSeconds > 0L -> stringResource(R.string.dna_hero_seconds, dna.totalSeconds)
+                else -> stringResource(R.string.dna_hero_plays, dna.totalPlays)
             }
             Text(
-                text = "Bạn đã đắm chìm trong âm nhạc",
+                text = stringResource(R.string.dna_immersed_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 27.sp,
                 lineHeight = 33.sp,
@@ -677,33 +699,44 @@ private fun OverviewStorySlide(
                 fontSize = 48.sp,
                 fontWeight = FontWeight.ExtraBold
             )
+            val peakHourLabel = when (dna.peakHourBucketType) {
+                DnaPeakHourBucket.MORNING -> stringResource(R.string.dna_hour_morning)
+                DnaPeakHourBucket.AFTERNOON -> stringResource(R.string.dna_hour_afternoon)
+                DnaPeakHourBucket.EVENING -> stringResource(R.string.dna_hour_evening)
+                DnaPeakHourBucket.NIGHT -> stringResource(R.string.dna_hour_night)
+                DnaPeakHourBucket.NONE -> dna.peakHourBucket
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DnaStatCard(
                     icon = Icons.Rounded.Headphones,
                     accent = theme.primary,
-                    label = "Tổng lượt phát tuần",
-                    value = "${dna.totalPlays} lượt nghe · ${dna.uniqueSongsCount} bài hát"
+                    label = stringResource(R.string.dna_stat_total_plays),
+                    value = stringResource(
+                        R.string.dna_stat_plays_songs,
+                        dna.totalPlays,
+                        dna.uniqueSongsCount
+                    )
                 )
                 DnaStatCard(
                     icon = Icons.Rounded.Person,
                     accent = theme.secondary,
-                    label = "Độ đa dạng nghệ sĩ",
-                    value = "${dna.uniqueArtistsCount} nghệ sĩ khác nhau"
+                    label = stringResource(R.string.dna_stat_diversity),
+                    value = stringResource(R.string.dna_stat_unique_artists, dna.uniqueArtistsCount)
                 )
-                if (dna.peakHourBucket.isNotBlank()) {
+                if (peakHourLabel.isNotBlank()) {
                     DnaStatCard(
                         icon = Icons.Rounded.Schedule,
                         accent = theme.tertiary,
-                        label = "Khung giờ nghe nhiều nhất",
-                        value = dna.peakHourBucket
+                        label = stringResource(R.string.dna_stat_peak_hour),
+                        value = peakHourLabel
                     )
                 }
                 if (dna.favoriteSongsCount > 0) {
                     DnaStatCard(
                         icon = Icons.Filled.Favorite,
                         accent = Color(0xFFFF4D9D),
-                        label = "Kho bài hát yêu thích",
-                        value = "${dna.favoriteSongsCount} bài hát"
+                        label = stringResource(R.string.dna_stat_fav_songs),
+                        value = stringResource(R.string.dna_stat_songs_value, dna.favoriteSongsCount)
                     )
                 }
             }
@@ -723,7 +756,7 @@ private fun TopArtistsStorySlide(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Nghệ sĩ đồng hành nhiều nhất",
+            text = stringResource(R.string.dna_top_artist_lead),
             color = theme.primary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
@@ -773,7 +806,7 @@ private fun TopArtistsStorySlide(
 
         if (dna.topArtists.size > 1) {
             Text(
-                text = "Bảng xếp hạng nghệ sĩ tuần",
+                text = stringResource(R.string.dna_top_artist_chart),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -840,7 +873,7 @@ private fun TopSongsStorySlide(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Bài hát nổi bật tuần này",
+            text = stringResource(R.string.dna_top_song_lead),
             color = theme.primary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
@@ -886,11 +919,10 @@ private fun TopSongsStorySlide(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val leadStats = formatStatsLine(lead.playCount, lead.listenedMinutes)
+            val favTag = if (lead.isFavorite) stringResource(R.string.dna_favorite_tag) else ""
             Text(
-                text = buildString {
-                    append(formatStatsLine(lead.playCount, lead.listenedMinutes))
-                    if (lead.isFavorite) append(" · Yêu thích")
-                },
+                text = leadStats + favTag,
                 color = theme.secondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -899,7 +931,7 @@ private fun TopSongsStorySlide(
 
         if (dna.topSongs.size > 1) {
             Text(
-                text = "Top ca khúc được nghe nhiều",
+                text = stringResource(R.string.dna_top_songs_chart),
                 color = GrandSoniqTextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -948,7 +980,7 @@ private fun TopSongsStorySlide(
                         }
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Phát",
+                            contentDescription = stringResource(R.string.common_play),
                             tint = theme.secondary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -978,7 +1010,7 @@ private fun TopGenresStorySlide(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text(
-            text = "Thể loại định hình tuần này",
+            text = stringResource(R.string.dna_top_genres_title),
             color = theme.primary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
@@ -989,13 +1021,22 @@ private fun TopGenresStorySlide(
             fontSize = 38.sp,
             fontWeight = FontWeight.ExtraBold
         )
-        if (dna.listenerPersona.isNotBlank()) {
+        val personaText = when (val p = dna.listenerPersonaType) {
+            DnaListenerPersona.Insufficient -> stringResource(R.string.dna_persona_insufficient)
+            DnaListenerPersona.NightOwl -> stringResource(R.string.dna_persona_night_owl)
+            DnaListenerPersona.Explorer -> stringResource(R.string.dna_persona_explorer)
+            is DnaListenerPersona.GenreFan -> stringResource(R.string.dna_persona_genre, p.genre)
+            DnaListenerPersona.Emotional -> dna.listenerPersona.ifBlank {
+                stringResource(R.string.dna_persona_emotional)
+            }
+        }
+        if (personaText.isNotBlank()) {
             Surface(
                 color = theme.primary.copy(alpha = 0.2f),
                 shape = RoundedCornerShape(50)
             ) {
                 Text(
-                    text = dna.listenerPersona,
+                    text = personaText,
                     color = theme.primary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -1025,7 +1066,7 @@ private fun TopGenresStorySlide(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "${genre.percentage}% · ${genre.playCount} lượt",
+                            text = stringResource(R.string.dna_genre_stat, genre.percentage, genre.playCount),
                             color = barColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -1162,7 +1203,7 @@ private fun SummaryStorySlide(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "Nghệ sĩ nghe nhiều nhất",
+                            text = stringResource(R.string.dna_card_top_artists),
                             color = softLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -1184,7 +1225,7 @@ private fun SummaryStorySlide(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "Bài hát nghe nhiều nhất",
+                            text = stringResource(R.string.dna_card_top_songs),
                             color = softLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -1212,7 +1253,7 @@ private fun SummaryStorySlide(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Số phút đã nghe",
+                            text = stringResource(R.string.dna_card_minutes),
                             color = softLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -1234,13 +1275,15 @@ private fun SummaryStorySlide(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Thể loại nghe nhiều nhất",
+                            text = stringResource(R.string.dna_card_top_genre),
                             color = softLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = dna.topGenre?.genre?.ifBlank { "Đa thể loại" } ?: "Đa thể loại",
+                            text = dna.topGenre?.genre?.ifBlank {
+                                stringResource(R.string.dna_multi_genre)
+                            } ?: stringResource(R.string.dna_multi_genre),
                             color = peachAccent,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -1306,11 +1349,19 @@ private fun SummaryStorySlide(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Đang tạo ảnh Music DNA...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                    stringResource(R.string.dna_creating_image),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             } else {
                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Chia sẻ Music DNA", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                    stringResource(R.string.dna_share_cta),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
             }
         }
     }
@@ -1428,16 +1479,24 @@ private fun DnaStatCard(
     }
 }
 
-private fun formatCount(value: Long): String =
-    NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(value)
+@Composable
+private fun formatCount(value: Long): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    return NumberFormat.getNumberInstance(locale).format(value)
+}
 
-private fun formatStatsLine(plays: Int, minutes: Long): String = buildString {
-    if (plays > 0) append("$plays lượt nghe")
-    if (minutes > 0L) {
-        if (isNotEmpty()) append(" · ")
-        append("$minutes phút")
+@Composable
+private fun formatStatsLine(plays: Int, minutes: Long): String {
+    val parts = buildList {
+        if (plays > 0) add(stringResource(R.string.dna_stats_plays_only, plays))
+        if (minutes > 0L) add(stringResource(R.string.album_minutes_count, minutes))
     }
-}.ifBlank { "Đã thêm vào yêu thích" }
+    return if (parts.isEmpty()) {
+        stringResource(R.string.dna_stats_added_fav)
+    } else {
+        parts.joinToString(" · ")
+    }
+}
 
 private fun samplePreviewDna(): WeeklyMusicDna = WeeklyMusicDna(
     userDisplayName = "Minh Anh",
@@ -1449,7 +1508,9 @@ private fun samplePreviewDna(): WeeklyMusicDna = WeeklyMusicDna(
     favoriteSongsCount = 19,
     selectedFavoriteArtistsCount = 5,
     peakHourBucket = "Buổi tối (18h–22h)",
+    peakHourBucketType = DnaPeakHourBucket.EVENING,
     listenerPersona = "Tín đồ V-Pop",
+    listenerPersonaType = DnaListenerPersona.GenreFan("V-Pop"),
     topArtists = listOf(
         DnaRankedArtist("a1", "H2O Remix", "", 42, 1_450L * 60_000L),
         DnaRankedArtist("a2", "Thazh", "", 28, 920L * 60_000L),

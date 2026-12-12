@@ -13,11 +13,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.database.NotificationPreferences
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -36,10 +39,12 @@ class SettingsViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val accessControlManager: AccessControlManager,
     private val audioEngineHost: AudioEngineHost,
-    private val fcmTokenManager: FcmTokenManager
+    private val fcmTokenManager: FcmTokenManager,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private data class NetworkPrefsBundle(
+        val language: AppLanguage = AppLanguage.VI,
         val streamQuality: AudioQuality = AudioQuality.HIGH,
         val downloadQuality: AudioQuality = AudioQuality.HIGH,
         val dataSaver: Boolean = false,
@@ -47,11 +52,13 @@ class SettingsViewModel @Inject constructor(
     )
 
     private data class DialogVisibilityBundle(
+        val languageDialog: Boolean = false,
         val streamQualityDialog: Boolean = false,
         val downloadQualityDialog: Boolean = false,
         val eqDialog: Boolean = false
     )
 
+    private val showLanguageDialog = MutableStateFlow(false)
     private val showQualityDialog = MutableStateFlow(false)
     private val showDownloadQualityDialog = MutableStateFlow(false)
     private val showEqPresetDialog = MutableStateFlow(false)
@@ -60,12 +67,14 @@ class SettingsViewModel @Inject constructor(
     val events: SharedFlow<SettingsUiEvent> = _events.asSharedFlow()
 
     private val networkPrefsFlow = combine(
+        settingsRepository.language,
         settingsRepository.audioQuality,
         settingsRepository.downloadAudioQuality,
         settingsRepository.dataSaver,
         settingsRepository.wifiOnlyDownload
-    ) { streamQuality, downloadQuality, dataSaver, wifiOnly ->
+    ) { language, streamQuality, downloadQuality, dataSaver, wifiOnly ->
         NetworkPrefsBundle(
+            language = language,
             streamQuality = streamQuality,
             downloadQuality = downloadQuality,
             dataSaver = dataSaver,
@@ -74,11 +83,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     private val dialogsFlow = combine(
+        showLanguageDialog,
         showQualityDialog,
         showDownloadQualityDialog,
         showEqPresetDialog
-    ) { qDialog, dqDialog, eqDialog ->
-        DialogVisibilityBundle(qDialog, dqDialog, eqDialog)
+    ) { langDialog, qDialog, dqDialog, eqDialog ->
+        DialogVisibilityBundle(langDialog, qDialog, dqDialog, eqDialog)
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -89,6 +99,7 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.notificationPreferences
     ) { netPrefs, playerPrefs: PlayerPreferences, user, dialogs, notifPrefs: NotificationPreferences ->
         SettingsUiState(
+            language = netPrefs.language,
             audioQuality = netPrefs.streamQuality,
             downloadAudioQuality = netPrefs.downloadQuality,
             dataSaverEnabled = netPrefs.dataSaver,
@@ -106,6 +117,7 @@ class SettingsViewModel @Inject constructor(
             isSignedIn = user != null,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
+            showLanguageDialog = dialogs.languageDialog,
             showQualityDialog = dialogs.streamQualityDialog,
             showDownloadQualityDialog = dialogs.downloadQualityDialog,
             showEqPresetDialog = dialogs.eqDialog
@@ -113,21 +125,45 @@ class SettingsViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SettingsUiState()
+        initialValue = SettingsUiState(language = settingsRepository.language.value)
     )
+
+    fun setLanguageDialogVisible(visible: Boolean) {
+        showLanguageDialog.value = visible
+    }
+
+    fun selectLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            settingsRepository.setLanguage(language)
+            showLanguageDialog.value = false
+            val languageName = appLocaleManager.getString(
+                if (language == AppLanguage.EN) R.string.language_name_en else R.string.language_name_vi
+            )
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.settings_language_changed, languageName)
+                )
+            )
+        }
+    }
 
     fun setAudioQuality(quality: AudioQuality) {
         val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
             showQualityDialog.value = false
-            _events.tryEmit(SettingsUiEvent.ShowMessage(permission.message))
+            _events.tryEmit(SettingsUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
             return
         }
         viewModelScope.launch {
             settingsRepository.setAudioQuality(quality)
             playbackController.setAudioQuality(quality)
             showQualityDialog.value = false
-            _events.tryEmit(SettingsUiEvent.ShowMessage("Chất lượng phát trực tuyến: ${quality.label}"))
+            val label = appLocaleManager.getString(quality.labelRes)
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.settings_stream_quality_updated, label)
+                )
+            )
         }
     }
 
@@ -135,13 +171,18 @@ class SettingsViewModel @Inject constructor(
         val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
             showDownloadQualityDialog.value = false
-            _events.tryEmit(SettingsUiEvent.ShowMessage(permission.message))
+            _events.tryEmit(SettingsUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
             return
         }
         viewModelScope.launch {
             settingsRepository.setDownloadAudioQuality(quality)
             showDownloadQualityDialog.value = false
-            _events.tryEmit(SettingsUiEvent.ShowMessage("Chất lượng tải về: ${quality.label}"))
+            val label = appLocaleManager.getString(quality.labelRes)
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.settings_download_quality_updated, label)
+                )
+            )
         }
     }
 
@@ -151,8 +192,9 @@ class SettingsViewModel @Inject constructor(
             playbackController.setDataSaverEnabled(enabled)
             _events.tryEmit(
                 SettingsUiEvent.ShowMessage(
-                    if (enabled) "Đã bật Tiết kiệm dữ liệu (phát trực tuyến 128 kbps)"
-                    else "Đã tắt chế độ Tiết kiệm dữ liệu"
+                    appLocaleManager.getString(
+                        if (enabled) R.string.settings_data_saver_on_msg else R.string.settings_data_saver_off_msg
+                    )
                 )
             )
         }
@@ -201,7 +243,11 @@ class SettingsViewModel @Inject constructor(
                 )
             }
             showEqPresetDialog.value = false
-            _events.tryEmit(SettingsUiEvent.ShowMessage("Đã lưu Equalizer: $preset"))
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.settings_eq_saved_msg, preset)
+                )
+            )
         }
     }
 
@@ -216,19 +262,19 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setAccountSecurityNotifications(enabled: Boolean) {
-        updateNotificationGroup(accountSecurity = enabled, label = "Tài khoản & Bảo mật")
+        updateNotificationGroup(accountSecurity = enabled, labelRes = R.string.settings_notif_account_title)
     }
 
     fun setNewReleaseNotifications(enabled: Boolean) {
-        updateNotificationGroup(newReleases = enabled, label = "Bài hát & Album mới")
+        updateNotificationGroup(newReleases = enabled, labelRes = R.string.settings_notif_releases_title)
     }
 
     fun setPremiumNotifications(enabled: Boolean) {
-        updateNotificationGroup(premiumUpdates = enabled, label = "Gói Premium & Thanh toán")
+        updateNotificationGroup(premiumUpdates = enabled, labelRes = R.string.settings_notif_premium_title)
     }
 
     fun setSystemNotifications(enabled: Boolean) {
-        updateNotificationGroup(systemAnnouncements = enabled, label = "Thông báo hệ thống")
+        updateNotificationGroup(systemAnnouncements = enabled, labelRes = R.string.settings_notif_system_title)
     }
 
     private fun updateNotificationGroup(
@@ -236,7 +282,7 @@ class SettingsViewModel @Inject constructor(
         newReleases: Boolean? = null,
         premiumUpdates: Boolean? = null,
         systemAnnouncements: Boolean? = null,
-        label: String
+        labelRes: Int
     ) {
         viewModelScope.launch {
             settingsRepository.updateNotificationPreferences(
@@ -248,9 +294,13 @@ class SettingsViewModel @Inject constructor(
             val updated = settingsRepository.notificationPreferences.first()
             fcmTokenManager.syncNotificationPreferences(updated)
             val enabledNow = accountSecurity ?: newReleases ?: premiumUpdates ?: systemAnnouncements ?: true
+            val label = appLocaleManager.getString(labelRes)
             _events.tryEmit(
                 SettingsUiEvent.ShowMessage(
-                    if (enabledNow) "Đã bật thông báo: $label" else "Đã tắt thông báo: $label"
+                    appLocaleManager.getString(
+                        if (enabledNow) R.string.settings_notif_enabled_msg else R.string.settings_notif_disabled_msg,
+                        label
+                    )
                 )
             )
         }

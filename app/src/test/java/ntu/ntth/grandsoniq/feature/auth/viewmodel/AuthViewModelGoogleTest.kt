@@ -19,11 +19,14 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.locale.AppLanguage
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,11 +133,22 @@ class AuthViewModelGoogleTest {
             `when`(getString(R.string.auth_login_network_required)).thenReturn(OFFLINE_MESSAGE)
             `when`(getString(R.string.auth_google_network_error)).thenReturn(NETWORK_ERROR)
         }
+        private val settingsRepository = mock(SettingsRepository::class.java).apply {
+            `when`(language).thenReturn(MutableStateFlow(AppLanguage.VI))
+        }
+        private val appLocaleManager = mock(AppLocaleManager::class.java).apply {
+            `when`(getString(R.string.auth_login_network_required)).thenReturn(OFFLINE_MESSAGE)
+            `when`(getString(R.string.auth_google_network_error)).thenReturn(NETWORK_ERROR)
+            `when`(getString(R.string.auth_google_sign_in_failed))
+                .thenReturn("Không đăng nhập được bằng Google. Hãy thử lại.")
+        }
         val viewModel = AuthViewModel(
             repository,
             access,
             mock(AdminGovernanceService::class.java),
             network,
+            settingsRepository,
+            appLocaleManager,
             context
         )
     }

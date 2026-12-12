@@ -9,9 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.dao.RecognitionHistoryDao
 import ntu.ntth.grandsoniq.core.database.mapper.toDomain
 import ntu.ntth.grandsoniq.core.database.mapper.toEntity
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
@@ -49,7 +51,8 @@ class RecognitionRepository @Inject constructor(
     private val playerRepository: PlayerRepository,
     private val widgetPlaybackCache: WidgetPlaybackCache,
     private val recognizer: AudioSongRecognizer,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val appLocaleManager: AppLocaleManager
 ) {
     val liveAmplitude: StateFlow<Float> = recognizer.amplitude
 
@@ -63,23 +66,24 @@ class RecognitionRepository @Inject constructor(
     suspend fun recognizeFromMicrophone(durationMs: Long = 5_000L): RecognitionOutcome {
         val clipResult = recognizer.captureMicrophoneClip(durationMs)
         val clip = clipResult.getOrElse { error ->
-            return RecognitionOutcome.Error(error.message ?: "Không thể thu âm từ micro")
+            return RecognitionOutcome.Error(
+                error.message ?: appLocaleManager.getString(R.string.rec_mic_record_err)
+            )
         }
         if (!clip.isAudible) {
-            return RecognitionOutcome.LowAudio(
-                "Chưa nghe thấy âm thanh đủ rõ. Hãy đưa micro lại gần loa hoặc nhập một đoạn lời bài hát để nhận diện."
-            )
+            return RecognitionOutcome.LowAudio(appLocaleManager.getString(R.string.rec_low_audio))
         }
 
         val catalog = loadCatalogPool()
         val auddMatch = recognizer.recognizeWithAuddIfConfigured(clip)
         if (auddMatch != null) {
             val catalogSong = RecognitionMatcher.matchAuddToCatalog(auddMatch, catalog)
+            val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
             val record = persistMatch(
                 RecognitionRecord(
                     songId = catalogSong?.id.orEmpty(),
                     title = catalogSong?.title ?: auddMatch.title,
-                    artistName = catalogSong?.artistName ?: auddMatch.artist,
+                    artistName = catalogSong?.artistName ?: auddMatch.artist.ifBlank { fallbackArtist },
                     coverUrl = catalogSong?.coverUrl?.ifBlank { auddMatch.coverUrl } ?: auddMatch.coverUrl,
                     audioUrl = catalogSong?.audioUrl?.ifBlank { auddMatch.previewUrl } ?: auddMatch.previewUrl,
                     matchSource = if (catalogSong != null) "audd_catalog" else "audd",
@@ -94,7 +98,7 @@ class RecognitionRepository @Inject constructor(
 
         val fallbackSong = RecognitionMatcher.selectDeterministicFallback(catalog, clip.spectralHash)
             ?: return RecognitionOutcome.NoMatch(
-                "Chưa tìm thấy bài hát khớp trong kho nhạc hiện có. Bạn có thể nhập vài từ lời bài hát bên dưới."
+                appLocaleManager.getString(R.string.rec_no_match_mic)
             )
 
         val record = persistMatch(
@@ -114,11 +118,13 @@ class RecognitionRepository @Inject constructor(
     suspend fun recognizeByQuery(query: String): RecognitionOutcome {
         val clean = query.trim()
         if (clean.length < 2) {
-            return RecognitionOutcome.Error("Hãy nhập ít nhất 2 ký tự tên bài hát hoặc lời bài hát")
+            return RecognitionOutcome.Error(appLocaleManager.getString(R.string.rec_query_too_short))
         }
         val catalog = loadCatalogPool()
         val matched = RecognitionMatcher.matchByQueryOrLyrics(clean, catalog, limit = 1).firstOrNull()
-            ?: return RecognitionOutcome.NoMatch("Không tìm thấy bài hát phù hợp với \"$clean\"")
+            ?: return RecognitionOutcome.NoMatch(
+                appLocaleManager.getString(R.string.rec_no_match_query, clean)
+            )
 
         val record = persistMatch(
             RecognitionRecord(
@@ -151,7 +157,7 @@ class RecognitionRepository @Inject constructor(
         val resolved = resolveSong(record)
         val songId = resolved?.id?.takeIf { it.isNotBlank() && !it.startsWith("recognized_") }
             ?: return Result.failure(
-                IllegalStateException("Bài hát này chưa có trong kho trực tuyến GrandSoniq để thêm vào playlist.")
+                IllegalStateException(appLocaleManager.getString(R.string.rec_not_in_catalog))
             )
         return playerRepository.addSongToPlaylist(playlistId = playlistId, songId = songId)
     }

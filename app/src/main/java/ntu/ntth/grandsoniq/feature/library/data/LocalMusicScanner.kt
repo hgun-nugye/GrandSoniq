@@ -7,14 +7,17 @@ import android.provider.MediaStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class LocalMusicScanner @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val appLocaleManager: AppLocaleManager
 ) {
     fun hasPermission(): Boolean = LocalAudioPermissionHelper.hasReadAudioPermission(context)
 
@@ -87,10 +90,12 @@ class LocalMusicScanner @Inject constructor(
 
                     songs += LocalDeviceSong(
                         localId = id.toString(),
-                        title = rawTitle.ifBlank { displayName }.ifBlank { "Bài hát không rõ tên" },
+                        title = rawTitle.ifBlank { displayName }.ifBlank {
+                            appLocaleManager.getString(R.string.library_local_unknown_song)
+                        },
                         artistName = rawArtist.takeUnless {
                             it.isBlank() || it.equals("<unknown>", ignoreCase = true)
-                        } ?: "Nghệ sĩ không rõ",
+                        } ?: appLocaleManager.getString(R.string.library_local_unknown_artist),
                         filePath = contentUri.toString(),
                         durationMs = duration
                     )

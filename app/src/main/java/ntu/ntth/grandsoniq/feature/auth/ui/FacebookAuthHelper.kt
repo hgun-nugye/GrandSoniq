@@ -60,7 +60,7 @@ fun rememberFacebookLoginLauncher(
                     override fun onSuccess(result: LoginResult) {
                         val token = result.accessToken.token
                         if (token.isBlank()) {
-                            currentOnError("Không nhận được Access Token từ Facebook.")
+                            currentOnError(context.getString(R.string.auth_facebook_no_token))
                         } else {
                             currentOnToken(token)
                         }
@@ -72,7 +72,7 @@ fun rememberFacebookLoginLauncher(
 
                     override fun onError(error: FacebookException) {
                         currentOnError(
-                            error.localizedMessage ?: "Đăng nhập Facebook thất bại."
+                            error.localizedMessage ?: context.getString(R.string.auth_facebook_failed)
                         )
                     }
                 }
@@ -80,7 +80,7 @@ fun rememberFacebookLoginLauncher(
             loginManager
         }.onFailure { err ->
             currentOnError(
-                err.localizedMessage ?: "Không thể khởi tạo Facebook SDK."
+                err.localizedMessage ?: context.getString(R.string.auth_facebook_init_failed)
             )
         }.getOrNull()
 
@@ -94,12 +94,12 @@ fun rememberFacebookLoginLauncher(
             when {
                 !isConfigured -> {
                     currentOnError(
-                        "Chưa cấu hình facebook_app_id hoặc facebook_client_token trong strings.xml."
+                        context.getString(R.string.auth_facebook_not_configured)
                     )
                 }
 
                 registryOwner == null -> {
-                    currentOnError("Không tìm thấy Activity hợp lệ để mở đăng nhập Facebook.")
+                    currentOnError(context.getString(R.string.auth_facebook_no_activity))
                 }
 
                 else -> {
@@ -113,7 +113,7 @@ fun rememberFacebookLoginLauncher(
                         )
                     }.onFailure { err ->
                         currentOnError(
-                            err.localizedMessage ?: "Không thể khởi chạy đăng nhập Facebook."
+                            err.localizedMessage ?: context.getString(R.string.auth_facebook_launch_failed)
                         )
                     }
                 }

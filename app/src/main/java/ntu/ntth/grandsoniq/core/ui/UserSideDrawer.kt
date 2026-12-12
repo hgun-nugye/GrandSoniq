@@ -58,20 +58,20 @@ internal fun UserSideDrawerSheet(
 ) {
     val summary = PermissionChecker.summarize(user)
     val displayName = when {
-        user != null -> user.displayName.ifBlank { "Tài khoản GrandSoniq" }
-        else -> "Khách (Chưa đăng nhập)"
+        user != null -> user.displayName.ifBlank { stringResource(R.string.settings_account_fallback) }
+        else -> stringResource(R.string.drawer_guest_name)
     }
     val email = user?.email?.trim().orEmpty()
     val roleLine = buildList {
         add(
             when {
-                summary.isLocked -> "Tài khoản bị khóa"
-                summary.isPremiumExpired -> "Premium (Hết hạn → Miễn phí)"
-                else -> "Gói ${summary.effectiveTier.displayName}"
+                summary.isLocked -> stringResource(R.string.drawer_account_locked)
+                summary.isPremiumExpired -> stringResource(R.string.drawer_premium_expired_tier)
+                else -> stringResource(R.string.drawer_tier_format, stringResource(summary.effectiveTier.displayNameRes))
             }
         )
         if (summary.adminRoles.isNotEmpty()) {
-            add(summary.adminRoles.joinToString(", ") { it.displayName })
+            add(summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(", "))
         }
         val firstPub = summary.representedPublishers.firstOrNull()
         if (firstPub != null) {
@@ -157,7 +157,7 @@ internal fun UserSideDrawerSheet(
                 thickness = 1.dp
             )
 
-            DrawerAction(Icons.Outlined.Settings, "Cài đặt", onSettingsClick)
+            DrawerAction(Icons.Outlined.Settings, stringResource(R.string.settings_title), onSettingsClick)
             DrawerAction(
                 Icons.Outlined.WorkspacePremium,
                 stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),

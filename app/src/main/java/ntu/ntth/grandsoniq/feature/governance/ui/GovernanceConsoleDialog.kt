@@ -32,14 +32,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.annotation.StringRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
@@ -56,6 +60,7 @@ import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -66,18 +71,18 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
-private enum class GovernanceTab(val label: String) {
-    PUBLISHER("Publisher"),
-    EDITOR("Editor"),
-    ADMIN("Admin")
+private enum class GovernanceTab(@param:StringRes val labelRes: Int) {
+    PUBLISHER(R.string.gov_tab_publisher),
+    EDITOR(R.string.gov_tab_editor),
+    ADMIN(R.string.gov_tab_admin)
 }
 
-private enum class AdminSubSection(val label: String) {
-    USERS("Users & Role"),
-    PUBLISHERS("Publishers"),
-    ARTISTS("Artists"),
-    TIER_POLICIES("Gói dịch vụ"),
-    ORDERS_FEEDBACK("Thuê bao & Phản hồi")
+private enum class AdminSubSection(@param:StringRes val labelRes: Int) {
+    USERS(R.string.gov_sub_users),
+    PUBLISHERS(R.string.gov_sub_publishers),
+    ARTISTS(R.string.gov_sub_artists),
+    TIER_POLICIES(R.string.gov_sub_tiers),
+    ORDERS_FEEDBACK(R.string.gov_sub_orders)
 }
 
 /**
@@ -93,6 +98,7 @@ fun GovernanceConsoleDialog(
     governanceService: AdminGovernanceService,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val summary = remember(user) { PermissionChecker.summarize(user) }
     val availableTabs = remember(summary) {
         buildList {
@@ -141,7 +147,7 @@ fun GovernanceConsoleDialog(
                             publisherSummaries = sums
                             publisherSubmissions = subs
                         }
-                        .onFailure { statusMessage = false to (it.localizedMessage ?: "Không tải được dữ liệu Publisher") }
+                        .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_load_publisher_failed)) }
                 } else {
                     publisherSummaries = emptyList()
                     publisherSubmissions = emptyList()
@@ -186,7 +192,7 @@ fun GovernanceConsoleDialog(
         textContentColor = GrandSoniqTextPrimary,
         title = {
             Text(
-                text = "Bảng điều khiển Quản trị & Phát hành",
+                text = stringResource(R.string.gov_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -229,7 +235,7 @@ fun GovernanceConsoleDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = tab.label,
+                                text = stringResource(tab.labelRes),
                                 color = if (active) GrandSoniqOnAccent else GrandSoniqTextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -275,10 +281,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.submitSongForReview(pubId, artistId, title, genreId, audioUrl, coverUrl)
                                     .onSuccess { songId ->
-                                        statusMessage = true to "Đã gửi bài hát chờ Editor/Admin duyệt ($songId · status=pending)"
+                                        statusMessage = true to context.getString(R.string.gov_song_submitted, songId)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Gửi bài thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_submit_song_failed)) }
                                 isBusy = false
                             }
                         },
@@ -287,10 +293,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl)
                                     .onSuccess { albumId ->
-                                        statusMessage = true to "Đã gửi album chờ kiểm duyệt ($albumId · status=pending)"
+                                        statusMessage = true to context.getString(R.string.gov_album_submitted, albumId)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Gửi album thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_submit_album_failed)) }
                                 isBusy = false
                             }
                         },
@@ -299,10 +305,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.updatePublisherProfile(pubId, newName)
                                     .onSuccess {
-                                        statusMessage = true to "Đã cập nhật tên đơn vị phát hành"
+                                        statusMessage = true to context.getString(R.string.gov_pub_updated)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_update_failed)) }
                                 isBusy = false
                             }
                         }
@@ -318,10 +324,14 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.reviewSubmission(sub.type, sub.id, status, note)
                                     .onSuccess {
-                                        statusMessage = true to "Đã cập nhật '${sub.title}' -> ${status.displayName}"
+                                        statusMessage = true to context.getString(
+                                            R.string.gov_review_updated,
+                                            sub.title,
+                                            context.getString(status.displayNameRes)
+                                        )
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Duyệt thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_review_failed)) }
                                 isBusy = false
                             }
                         },
@@ -330,10 +340,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertArtist(id, name, bio, "", "", verified)
                                     .onSuccess {
-                                        statusMessage = true to "Đã lưu hồ sơ nghệ sĩ '$name'"
+                                        statusMessage = true to context.getString(R.string.gov_artist_saved, name)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lưu thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_save_failed)) }
                                 isBusy = false
                             }
                         },
@@ -342,10 +352,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.handleFeedbackReport(rep.id, ReportStatus.RESOLVED, note)
                                     .onSuccess {
-                                        statusMessage = true to "Đã xử lý phản hồi #${rep.id}"
+                                        statusMessage = true to context.getString(R.string.gov_report_resolved, rep.id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lỗi xử lý phản hồi") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_report_failed)) }
                                 isBusy = false
                             }
                         }
@@ -367,16 +377,17 @@ fun GovernanceConsoleDialog(
                                 governanceService.setAccountLocked(
                                     target.uid,
                                     locked = lockNext,
-                                    reason = if (lockNext) "Admin khóa từ bảng điều khiển" else ""
+                                    reason = if (lockNext) context.getString(R.string.gov_lock_reason_default) else ""
                                 ).onSuccess {
+                                    val accountLabel = target.email.ifBlank { target.uid }
                                     statusMessage = true to if (lockNext) {
-                                        "Đã khóa tài khoản ${target.email.ifBlank { target.uid }}"
+                                        context.getString(R.string.gov_account_locked_msg, accountLabel)
                                     } else {
-                                        "Đã mở khóa tài khoản ${target.email.ifBlank { target.uid }}"
+                                        context.getString(R.string.gov_account_unlocked_msg, accountLabel)
                                     }
                                     refreshNonce++
                                 }.onFailure {
-                                    statusMessage = false to (it.localizedMessage ?: "Không thể cập nhật trạng thái")
+                                    statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_status_update_failed))
                                 }
                                 isBusy = false
                             }
@@ -388,10 +399,10 @@ fun GovernanceConsoleDialog(
                                 if (role in currentRoles) currentRoles.remove(role) else currentRoles.add(role)
                                 governanceService.updateUserRoles(target.uid, currentRoles)
                                     .onSuccess {
-                                        statusMessage = true to "Đã cập nhật user_roles cho ${target.email.ifBlank { target.uid }}"
+                                        statusMessage = true to context.getString(R.string.gov_roles_updated, target.email.ifBlank { target.uid })
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật Role thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_roles_failed)) }
                                 isBusy = false
                             }
                         },
@@ -401,10 +412,14 @@ fun GovernanceConsoleDialog(
                                 val nextStatus = if (pub.isActive) PublisherStatus.SUSPENDED else PublisherStatus.ACTIVE
                                 governanceService.setPublisherStatus(pub.id, nextStatus, pub.isVerified)
                                     .onSuccess {
-                                        statusMessage = true to "Publisher '${pub.name}' -> ${nextStatus.displayName}"
+                                        statusMessage = true to context.getString(
+                                            R.string.gov_pub_status_updated,
+                                            pub.name,
+                                            context.getString(nextStatus.displayNameRes)
+                                        )
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật Publisher thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_pub_status_failed)) }
                                 isBusy = false
                             }
                         },
@@ -413,10 +428,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertPublisher(null, name, repUid, "", isVerified = false, status = PublisherStatus.ACTIVE)
                                     .onSuccess { id ->
-                                        statusMessage = true to "Đã tạo Publisher '$name' ($id) và gán role publisher"
+                                        statusMessage = true to context.getString(R.string.gov_pub_created, name, id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Tạo Publisher thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_pub_create_failed)) }
                                 isBusy = false
                             }
                         },
@@ -425,10 +440,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.updateTierPolicies(updated)
                                     .onSuccess {
-                                        statusMessage = true to "Đã cập nhật tier_policies (Free & Premium) lên Firestore"
+                                        statusMessage = true to context.getString(R.string.gov_tiers_updated)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật chính sách thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_tiers_failed)) }
                                 isBusy = false
                             }
                         },
@@ -437,22 +452,26 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertArtist(id, name, bio, "", "", verified)
                                     .onSuccess {
-                                        statusMessage = true to "Đã lưu hồ sơ nghệ sĩ '$name'"
+                                        statusMessage = true to context.getString(R.string.gov_artist_saved, name)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lưu thất bại") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_save_failed)) }
                                 isBusy = false
                             }
                         },
                         onResolveReport = { rep ->
                             scope.launch {
                                 isBusy = true
-                                governanceService.handleFeedbackReport(rep.id, ReportStatus.RESOLVED, "Admin đã xử lý")
+                                governanceService.handleFeedbackReport(
+                                    rep.id,
+                                    ReportStatus.RESOLVED,
+                                    context.getString(R.string.gov_resolve_default_note)
+                                )
                                     .onSuccess {
-                                        statusMessage = true to "Đã xử lý phản hồi #${rep.id}"
+                                        statusMessage = true to context.getString(R.string.gov_report_resolved, rep.id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lỗi xử lý") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_report_failed)) }
                                 isBusy = false
                             }
                         }
@@ -465,7 +484,7 @@ fun GovernanceConsoleDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent)
             ) {
-                Text("Đóng", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_close), fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -480,13 +499,14 @@ private fun PublisherGovernanceSection(
     onSubmitAlbum: (publisherId: String, artistId: String, title: String, coverUrl: String) -> Unit,
     onUpdatePublisherName: (publisherId: String, newName: String) -> Unit
 ) {
+    val context = LocalContext.current
     val baseCheck = PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
     if (baseCheck is PermissionCheckResult.Denied) {
-        RoleGateNotice(baseCheck.message)
+        RoleGateNotice(resolvePermissionDeniedMessage(context, baseCheck))
         return
     }
     if (summaries.isEmpty()) {
-        RoleGateNotice("Tài khoản chưa liên kết Publisher nào (publishers.representative_uid).")
+        RoleGateNotice(stringResource(R.string.gov_no_linked_pub))
         return
     }
 
@@ -508,26 +528,34 @@ private fun PublisherGovernanceSection(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = "${selectedPub.publisherName} · ${selectedPub.status.displayName}",
+            text = "${selectedPub.publisherName} · ${stringResource(selectedPub.status.displayNameRes)}",
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
             color = if (selectedPub.status == PublisherStatus.ACTIVE) GrandSoniqAccent else GrandSoniqError
         )
         Text(
-            text = "Bài hát: ${selectedPub.totalSongs} (Duyệt ${selectedPub.approvedSongs} · Chờ ${selectedPub.pendingSongs} · Từ chối ${selectedPub.rejectedSongs}) · Album: ${selectedPub.totalAlbums} · Lượt nghe: ${selectedPub.totalSongPlays}",
+            text = stringResource(
+                R.string.gov_pub_stats_format,
+                selectedPub.totalSongs,
+                selectedPub.approvedSongs,
+                selectedPub.pendingSongs,
+                selectedPub.rejectedSongs,
+                selectedPub.totalAlbums,
+                selectedPub.totalSongPlays
+            ),
             fontSize = 11.sp,
             color = GrandSoniqTextMuted
         )
     }
 
     if (selectedPub.status != PublisherStatus.ACTIVE) {
-        RoleGateNotice("Đơn vị phát hành đang bị tạm đình chỉ (suspended) — không được gửi nội dung mới.")
+        RoleGateNotice(stringResource(R.string.gov_pub_suspended_notice))
     }
 
     OutlinedTextField(
         value = pubNameInput,
         onValueChange = { pubNameInput = it },
-        label = { Text("Tên đơn vị phát hành", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_pub_name_label), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedButton(
@@ -535,28 +563,28 @@ private fun PublisherGovernanceSection(
         enabled = selectedPub.status == PublisherStatus.ACTIVE,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Cập nhật thông tin Publisher", fontSize = 12.sp)
+        Text(stringResource(R.string.gov_pub_update_btn), fontSize = 12.sp)
     }
 
     HorizontalDivider(color = GrandSoniqDivider)
-    Text("Gửi bài hát / album mới lên kiểm duyệt", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.gov_pub_submit_header), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     OutlinedTextField(
         value = songTitle,
         onValueChange = { songTitle = it },
-        label = { Text("Tên bài hát mới", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_song_title_label), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = artistId,
             onValueChange = { artistId = it },
-            label = { Text("Artist ID (song_artists)", fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.gov_artist_id_label), fontSize = 11.sp) },
             modifier = Modifier.weight(1f)
         )
         OutlinedTextField(
             value = genreId,
             onValueChange = { genreId = it },
-            label = { Text("Genre ID", fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.gov_genre_id_label), fontSize = 11.sp) },
             modifier = Modifier.weight(1f)
         )
     }
@@ -570,13 +598,13 @@ private fun PublisherGovernanceSection(
         enabled = selectedPub.status == PublisherStatus.ACTIVE,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Gửi bài hát (moderation_status = pending)", fontSize = 12.sp)
+        Text(stringResource(R.string.gov_submit_song_btn), fontSize = 12.sp)
     }
 
     OutlinedTextField(
         value = albumTitle,
         onValueChange = { albumTitle = it },
-        label = { Text("Tên Album mới", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_album_title_label), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedButton(
@@ -589,11 +617,11 @@ private fun PublisherGovernanceSection(
         enabled = selectedPub.status == PublisherStatus.ACTIVE,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Gửi Album (moderation_status = pending)", fontSize = 12.sp)
+        Text(stringResource(R.string.gov_submit_album_btn), fontSize = 12.sp)
     }
 
     HorizontalDivider(color = GrandSoniqDivider)
-    Text("Theo dõi trạng thái kiểm duyệt (${submissions.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.gov_submissions_header, submissions.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     submissions.take(8).forEach { sub ->
         Column(
             modifier = Modifier
@@ -603,13 +631,13 @@ private fun PublisherGovernanceSection(
                 .padding(8.dp)
         ) {
             Text(
-                "[${sub.type.uppercase()}] ${sub.title} · ${sub.moderationStatus.displayName}",
+                "[${sub.type.uppercase()}] ${sub.title} · ${stringResource(sub.moderationStatus.displayNameRes)}",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (sub.moderationStatus == ModerationStatus.REJECTED) GrandSoniqError else GrandSoniqTextPrimary
             )
             if (sub.reviewNote.isNotBlank()) {
-                Text("Lý do / Ghi chú duyệt: ${sub.reviewNote}", fontSize = 10.sp, color = GrandSoniqError)
+                Text(stringResource(R.string.gov_review_note_format, sub.reviewNote), fontSize = 10.sp, color = GrandSoniqError)
             }
         }
     }
@@ -625,9 +653,10 @@ private fun EditorGovernanceSection(
     onSaveArtist: (id: String?, name: String, bio: String, verified: Boolean) -> Unit,
     onResolveReport: (FeedbackReport, String) -> Unit
 ) {
+    val context = LocalContext.current
     val canReview = PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS)
     if (canReview is PermissionCheckResult.Denied) {
-        RoleGateNotice(canReview.message)
+        RoleGateNotice(resolvePermissionDeniedMessage(context, canReview))
         return
     }
 
@@ -635,17 +664,19 @@ private fun EditorGovernanceSection(
     var artistName by remember { mutableStateOf("") }
     var artistBio by remember { mutableStateOf("") }
 
-    Text("Hàng đợi kiểm duyệt (${queue.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.gov_queue_header, queue.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     OutlinedTextField(
         value = rejectNoteInput,
         onValueChange = { rejectNoteInput = it },
-        label = { Text("Ghi chú / Lý do từ chối (bắt buộc khi Từ chối)", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_reject_note_label), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
 
     if (queue.isEmpty()) {
-        Text("Hiện không có bài hát hoặc album chờ kiểm duyệt.", fontSize = 11.sp, color = GrandSoniqTextMuted)
+        Text(stringResource(R.string.gov_queue_empty), fontSize = 11.sp, color = GrandSoniqTextMuted)
     }
+    val approveDefaultNote = stringResource(R.string.gov_approve_default_note)
+    val resolveDefaultNote = stringResource(R.string.gov_resolve_default_note)
     queue.take(6).forEach { item ->
         val isOwnSubmission = !user?.uid.isNullOrBlank() && item.submittedByUid == user?.uid
         Row(
@@ -659,45 +690,45 @@ private fun EditorGovernanceSection(
             Column(modifier = Modifier.weight(1f)) {
                 Text("[${item.type}] ${item.title}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Publisher: ${item.publisherName.ifBlank { item.publisherId }} · ${item.moderationStatus.displayName}",
+                    "${item.publisherName.ifBlank { item.publisherId }} · ${stringResource(item.moderationStatus.displayNameRes)}",
                     fontSize = 10.sp,
                     color = GrandSoniqTextMuted
                 )
                 if (item.submittedByUid.isNotBlank()) {
-                    Text("Người gửi: ${item.submittedByUid}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                    Text(stringResource(R.string.gov_submitter_format, item.submittedByUid), fontSize = 10.sp, color = GrandSoniqTextMuted)
                 }
             }
             if (!isOwnSubmission) {
                 TextButton(
-                    onClick = { onReview(item, ModerationStatus.APPROVED, "Đạt chuẩn phát hành") },
+                    onClick = { onReview(item, ModerationStatus.APPROVED, approveDefaultNote) },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) {
-                    Text("Duyệt", color = GrandSoniqAccent, fontSize = 11.sp)
+                    Text(stringResource(R.string.gov_approve_btn), color = GrandSoniqAccent, fontSize = 11.sp)
                 }
                 TextButton(
                     onClick = { onReview(item, ModerationStatus.REJECTED, rejectNoteInput) },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) {
-                    Text("Từ chối", color = GrandSoniqError, fontSize = 11.sp)
+                    Text(stringResource(R.string.gov_reject_btn), color = GrandSoniqError, fontSize = 11.sp)
                 }
             } else {
-                Text("Tự gửi", fontSize = 10.sp, color = GrandSoniqError)
+                Text(stringResource(R.string.gov_self_submitted), fontSize = 10.sp, color = GrandSoniqError)
             }
         }
     }
 
     HorizontalDivider(color = GrandSoniqDivider)
-    Text("Hồ sơ Nghệ sĩ (${artists.size}) — Không phải Role đăng nhập", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.gov_artists_editor_header, artists.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     OutlinedTextField(
         value = artistName,
         onValueChange = { artistName = it },
-        label = { Text("Tên nghệ sĩ mới", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_artist_new_name), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedTextField(
         value = artistBio,
         onValueChange = { artistBio = it },
-        label = { Text("Tiểu sử nghệ sĩ", fontSize = 11.sp) },
+        label = { Text(stringResource(R.string.gov_artist_bio), fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedButton(
@@ -710,11 +741,11 @@ private fun EditorGovernanceSection(
         },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Thêm hồ sơ Artist (collection `artists`)", fontSize = 12.sp)
+        Text(stringResource(R.string.gov_artist_add_btn), fontSize = 12.sp)
     }
 
     HorizontalDivider(color = GrandSoniqDivider)
-    Text("Phản hồi & Báo lỗi (`feedback_reports`: ${reports.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.gov_reports_header, reports.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     reports.take(4).forEach { rep ->
         Row(
             modifier = Modifier
@@ -726,10 +757,10 @@ private fun EditorGovernanceSection(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("${rep.category}: ${rep.title.ifBlank { rep.targetType }}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("${rep.content} · ${rep.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                Text("${rep.content} · ${stringResource(rep.status.displayNameRes)}", fontSize = 10.sp, color = GrandSoniqTextMuted)
             }
-            TextButton(onClick = { onResolveReport(rep, "Đã tiếp nhận và xử lý") }) {
-                Text("Xử lý", color = GrandSoniqAccent, fontSize = 11.sp)
+            TextButton(onClick = { onResolveReport(rep, resolveDefaultNote) }) {
+                Text(stringResource(R.string.gov_resolve_btn), color = GrandSoniqAccent, fontSize = 11.sp)
             }
         }
     }
@@ -754,9 +785,10 @@ private fun AdminGovernanceSection(
     onSaveArtist: (id: String?, name: String, bio: String, verified: Boolean) -> Unit,
     onResolveReport: (FeedbackReport) -> Unit
 ) {
+    val context = LocalContext.current
     val canAdmin = PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES)
     if (canAdmin is PermissionCheckResult.Denied) {
-        RoleGateNotice(canAdmin.message)
+        RoleGateNotice(resolvePermissionDeniedMessage(context, canAdmin))
         return
     }
 
@@ -775,7 +807,7 @@ private fun AdminGovernanceSection(
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = item.label,
+                    text = stringResource(item.labelRes),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary
@@ -788,7 +820,7 @@ private fun AdminGovernanceSection(
 
     when (section) {
         AdminSubSection.USERS -> {
-            Text("Quản lý User & user_roles (${managedUsers.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_users_header, managedUsers.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             managedUsers.take(8).forEach { target ->
                 Column(
                     modifier = Modifier
@@ -810,7 +842,7 @@ private fun AdminGovernanceSection(
                         if (target.uid != user?.uid) {
                             TextButton(onClick = { onToggleLock(target) }) {
                                 Text(
-                                    text = if (target.accountStatus == "locked") "Mở khóa" else "Khóa",
+                                    text = stringResource(if (target.accountStatus == "locked") R.string.gov_unlock_btn else R.string.gov_lock_btn),
                                     color = if (target.accountStatus == "locked") GrandSoniqAccent else GrandSoniqError,
                                     fontSize = 11.sp
                                 )
@@ -828,7 +860,7 @@ private fun AdminGovernanceSection(
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "${if (held) "✓ " else "+ "}${role.displayName}",
+                                    text = "${if (held) "✓ " else "+ "}${stringResource(role.displayNameRes)}",
                                     fontSize = 10.sp,
                                     color = if (held) GrandSoniqAccent else GrandSoniqTextMuted
                                 )
@@ -842,17 +874,17 @@ private fun AdminGovernanceSection(
         AdminSubSection.PUBLISHERS -> {
             var newPubName by remember { mutableStateOf("") }
             var newRepUid by remember { mutableStateOf("") }
-            Text("Quản lý Publisher (${publishers.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_pubs_header, publishers.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = newPubName,
                 onValueChange = { newPubName = it },
-                label = { Text("Tên Publisher mới", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_pub_name_label), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = newRepUid,
                 onValueChange = { newRepUid = it },
-                label = { Text("representative_uid (UID User đại diện)", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_pub_rep_uid_label), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedButton(
@@ -865,7 +897,7 @@ private fun AdminGovernanceSection(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Tạo Publisher & cấp role publisher", fontSize = 12.sp)
+                Text(stringResource(R.string.gov_pub_create_btn), fontSize = 12.sp)
             }
             publishers.take(8).forEach { pub ->
                 Row(
@@ -878,11 +910,11 @@ private fun AdminGovernanceSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${pub.name} ${if (pub.isVerified) "✓" else ""}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("rep_uid=${pub.representativeUid} · ${pub.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                        Text("rep_uid=${pub.representativeUid} · ${stringResource(pub.status.displayNameRes)}", fontSize = 10.sp, color = GrandSoniqTextMuted)
                     }
                     TextButton(onClick = { onTogglePublisherStatus(pub) }) {
                         Text(
-                            text = if (pub.isActive) "Đình chỉ" else "Kích hoạt",
+                            text = stringResource(if (pub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn),
                             color = if (pub.isActive) GrandSoniqError else GrandSoniqAccent,
                             fontSize = 11.sp
                         )
@@ -894,17 +926,17 @@ private fun AdminGovernanceSection(
         AdminSubSection.ARTISTS -> {
             var newArtistName by remember { mutableStateOf("") }
             var newArtistBio by remember { mutableStateOf("") }
-            Text("Quản lý Hồ sơ Nghệ sĩ (${artists.size}) — Thực thể biểu diễn", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_artists_admin_header, artists.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = newArtistName,
                 onValueChange = { newArtistName = it },
-                label = { Text("Tên Nghệ sĩ mới", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_artist_new_name), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = newArtistBio,
                 onValueChange = { newArtistBio = it },
-                label = { Text("Tiểu sử", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_artist_bio_short), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedButton(
@@ -917,7 +949,7 @@ private fun AdminGovernanceSection(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Thêm nghệ sĩ vào `artists`", fontSize = 12.sp)
+                Text(stringResource(R.string.gov_artist_add_admin_btn), fontSize = 12.sp)
             }
             artists.take(8).forEach { art ->
                 Row(
@@ -952,30 +984,30 @@ private fun AdminGovernanceSection(
                 mutableStateOf(tierConfig.freeCanUseMusicDna)
             }
 
-            Text("Chính sách gói dịch vụ (`tier_policies`: free & premium)", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_tiers_header), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = previewSecInput,
                 onValueChange = { previewSecInput = it.filter(Char::isDigit) },
-                label = { Text("Preview Seconds (Free)", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_tiers_preview_sec), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = skipLimitInput,
                 onValueChange = { skipLimitInput = it.filter(Char::isDigit) },
-                label = { Text("Giới hạn Skip Free / ngày", fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.gov_tiers_skip_limit), fontSize = 11.sp) },
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = freeAiInput,
                     onValueChange = { freeAiInput = it.filter(Char::isDigit) },
-                    label = { Text("AI Playlist Free", fontSize = 11.sp) },
+                    label = { Text(stringResource(R.string.gov_tiers_free_ai), fontSize = 11.sp) },
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = premAiInput,
                     onValueChange = { premAiInput = it.filter(Char::isDigit) },
-                    label = { Text("AI Playlist Premium", fontSize = 11.sp) },
+                    label = { Text(stringResource(R.string.gov_tiers_prem_ai), fontSize = 11.sp) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -983,7 +1015,13 @@ private fun AdminGovernanceSection(
                 onClick = { freeMusicDna = !freeMusicDna },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Free được dùng Music DNA: ${if (freeMusicDna) "BẬT" else "TẮT"}", fontSize = 11.sp)
+                Text(
+                    stringResource(
+                        R.string.gov_tiers_free_dna_toggle,
+                        stringResource(if (freeMusicDna) R.string.common_on else R.string.common_off)
+                    ),
+                    fontSize = 11.sp
+                )
             }
             Button(
                 onClick = {
@@ -1001,12 +1039,12 @@ private fun AdminGovernanceSection(
                 colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Lưu `tier_policies` lên Firestore", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.gov_tiers_save_btn), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
 
         AdminSubSection.ORDERS_FEEDBACK -> {
-            Text("Thuê bao (${subscriptions.size}) & Giao dịch (${paymentOrders.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_orders_header, subscriptions.size, paymentOrders.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             subscriptions.take(4).forEach { sub ->
                 Column(
                     modifier = Modifier
@@ -1032,7 +1070,7 @@ private fun AdminGovernanceSection(
                 }
             }
             HorizontalDivider(color = GrandSoniqDivider)
-            Text("Phản hồi & Báo lỗi (${reports.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.gov_reports_admin_header, reports.size), color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             reports.take(4).forEach { rep ->
                 Row(
                     modifier = Modifier
@@ -1044,10 +1082,10 @@ private fun AdminGovernanceSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${rep.category}: ${rep.title.ifBlank { rep.targetType }}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("${rep.content} · ${rep.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                        Text("${rep.content} · ${stringResource(rep.status.displayNameRes)}", fontSize = 10.sp, color = GrandSoniqTextMuted)
                     }
                     TextButton(onClick = { onResolveReport(rep) }) {
-                        Text("Xử lý", color = GrandSoniqAccent, fontSize = 11.sp)
+                        Text(stringResource(R.string.gov_resolve_btn), color = GrandSoniqAccent, fontSize = 11.sp)
                     }
                 }
             }

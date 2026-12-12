@@ -26,9 +26,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.audio.SleepTimerState
@@ -109,7 +111,7 @@ internal fun SleepTimerSheetContent(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Hẹn giờ tắt nhạc",
+                text = stringResource(R.string.timer_sheet_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -124,10 +126,13 @@ internal fun SleepTimerSheetContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 val statusText = when {
-                    sleepTimer.stopAfterCurrentSong -> "Đang bật: Dừng phát khi hết bài hát hiện tại"
+                    sleepTimer.stopAfterCurrentSong -> stringResource(R.string.timer_active_end_song)
                     sleepTimer.remainingMs != null ->
-                        "Còn lại ${DateTimeUtils.formatCountdown(sleepTimer.remainingMs)}"
-                    else -> "Hẹn giờ đang hoạt động"
+                        stringResource(
+                            R.string.timer_active_remaining,
+                            DateTimeUtils.formatCountdown(sleepTimer.remainingMs)
+                        )
+                    else -> stringResource(R.string.timer_active_generic)
                 }
                 Text(
                     text = statusText,
@@ -153,7 +158,7 @@ internal fun SleepTimerSheetContent(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = preset.label,
+                    text = stringResource(preset.labelRes),
                     color = if (isSelected) GrandSoniqAccent else GrandSoniqTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -161,7 +166,7 @@ internal fun SleepTimerSheetContent(
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Đang chọn",
+                        contentDescription = stringResource(R.string.timer_selected_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -183,7 +188,7 @@ internal fun SleepTimerSheetContent(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Chất lượng phát nhạc",
+                text = stringResource(R.string.timer_quality_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -199,7 +204,10 @@ internal fun SleepTimerSheetContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Đang bật Tiết kiệm dữ liệu — phát trực tuyến tạm giới hạn tối đa ${activeQuality.description}.",
+                    text = stringResource(
+                        R.string.timer_data_saver_note,
+                        stringResource(activeQuality.descriptionRes)
+                    ),
                     color = GrandSoniqAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -214,7 +222,11 @@ internal fun SleepTimerSheetContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Cài đặt chung ưu tiên ${currentQuality.label} — bài này hiện phát ở ${activeQuality.label}.",
+                    text = stringResource(
+                        R.string.timer_quality_note,
+                        stringResource(currentQuality.labelRes),
+                        stringResource(activeQuality.labelRes)
+                    ),
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -238,13 +250,13 @@ internal fun SleepTimerSheetContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = quality.label,
+                        text = stringResource(quality.labelRes),
                         color = if (isSelected) GrandSoniqAccent else GrandSoniqTextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = quality.description,
+                        text = stringResource(quality.descriptionRes),
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp
                     )
@@ -252,7 +264,7 @@ internal fun SleepTimerSheetContent(
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Đang chọn",
+                        contentDescription = stringResource(R.string.timer_selected_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(20.dp)
                     )

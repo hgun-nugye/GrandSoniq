@@ -17,8 +17,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -47,45 +49,48 @@ object AutoMediaTree {
     const val NODE_OFFLINE = "grandsoniq_offline"
     const val PREFIX_PLAYLIST = "playlist:"
 
-    fun rootMediaItem(): MediaItem = toFolderMediaItem(
+    fun rootMediaItem(context: Context? = null): MediaItem = toFolderMediaItem(
         id = ROOT_ID,
         title = "GrandSoniq",
-        subtitle = "Thư viện nhạc cá nhân",
+        subtitle = str(context, R.string.auto_root_subtitle, "Thư viện nhạc cá nhân"),
         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
     )
 
-    fun topLevelCategories(): List<MediaItem> = listOf(
+    fun topLevelCategories(context: Context? = null): List<MediaItem> = listOf(
         toFolderMediaItem(
             id = NODE_FOR_YOU,
-            title = "Nhạc cho hôm nay",
-            subtitle = "Gợi ý & Bảng xếp hạng",
+            title = str(context, R.string.auto_for_you_title, "Nhạc cho hôm nay"),
+            subtitle = str(context, R.string.auto_for_you_subtitle, "Gợi ý & Bảng xếp hạng"),
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
         ),
         toFolderMediaItem(
             id = NODE_FAVORITES,
-            title = "Bài hát yêu thích",
-            subtitle = "Danh sách đã thả tim",
+            title = str(context, R.string.auto_favorites_title, "Bài hát yêu thích"),
+            subtitle = str(context, R.string.auto_favorites_subtitle, "Danh sách đã thả tim"),
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
         ),
         toFolderMediaItem(
             id = NODE_RECENT,
-            title = "Phát gần đây",
-            subtitle = "Nghe tiếp những bài vừa phát",
+            title = str(context, R.string.auto_recent_title, "Phát gần đây"),
+            subtitle = str(context, R.string.auto_recent_subtitle, "Nghe tiếp những bài vừa phát"),
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
         ),
         toFolderMediaItem(
             id = NODE_PLAYLISTS,
-            title = "Playlist của bạn",
-            subtitle = "Các danh sách phát đã lưu",
+            title = str(context, R.string.auto_playlists_title, "Playlist của bạn"),
+            subtitle = str(context, R.string.auto_playlists_subtitle, "Các danh sách phát đã lưu"),
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS
         ),
         toFolderMediaItem(
             id = NODE_OFFLINE,
-            title = "Nhạc đã tải xuống",
-            subtitle = "Phát không cần mạng",
+            title = str(context, R.string.auto_offline_title, "Nhạc đã tải xuống"),
+            subtitle = str(context, R.string.auto_offline_subtitle, "Phát không cần mạng"),
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
         )
     )
+
+    private fun str(context: Context?, resId: Int, fallback: String): String =
+        context?.getString(resId) ?: fallback
 
     fun toFolderMediaItem(
         id: String,
@@ -106,19 +111,21 @@ object AutoMediaTree {
             .build()
     }
 
-    fun toPlaylistFolderItem(playlist: Playlist): MediaItem = toFolderMediaItem(
+    fun toPlaylistFolderItem(playlist: Playlist, context: Context? = null): MediaItem = toFolderMediaItem(
         id = "$PREFIX_PLAYLIST${playlist.id}",
         title = playlist.name.ifBlank { "Playlist" },
-        subtitle = "${playlist.songIds.size} bài hát",
+        subtitle = context?.getString(R.string.home_album_tracks_count, playlist.songIds.size)
+            ?: "${playlist.songIds.size} bài hát",
         mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS
     )
 
-    fun toBrowseSongMediaItem(song: Song): MediaItem = toPlayableMediaItem(song = song, uri = null)
+    fun toBrowseSongMediaItem(song: Song, context: Context? = null): MediaItem =
+        toPlayableMediaItem(song = song, uri = null, context = context)
 
-    fun toPlayableMediaItem(song: Song, uri: String?): MediaItem {
+    fun toPlayableMediaItem(song: Song, uri: String?, context: Context? = null): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title.ifBlank { song.id })
-            .setArtist(song.artistName.ifBlank { "Nghệ sĩ" })
+            .setArtist(song.artistName.ifBlank { str(context, R.string.common_artist, "Nghệ sĩ") })
             .setAlbumTitle(song.albumId)
             .setIsBrowsable(false)
             .setIsPlayable(true)
@@ -209,7 +216,8 @@ class AutoMediaLibraryManager @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val playbackController: PlaybackController,
     private val audioEngineHost: AudioEngineHost,
-    private val widgetPlaybackCache: WidgetPlaybackCache
+    private val widgetPlaybackCache: WidgetPlaybackCache,
+    private val appLocaleManager: AppLocaleManager
 ) {
     @Volatile
     private var lastSearchQuery: String = ""
@@ -219,16 +227,17 @@ class AutoMediaLibraryManager @Inject constructor(
 
     suspend fun getChildren(parentId: String, page: Int, pageSize: Int): LibraryResult<ImmutableList<MediaItem>> =
         withContext(Dispatchers.IO) {
+            val locCtx = appLocaleManager.localizedContext(context)
             val items: List<MediaItem> = when {
-                parentId == AutoMediaTree.ROOT_ID -> AutoMediaTree.topLevelCategories()
-                parentId == AutoMediaTree.NODE_FOR_YOU -> loadForYouSongs().map(AutoMediaTree::toBrowseSongMediaItem)
-                parentId == AutoMediaTree.NODE_FAVORITES -> loadFavoriteSongs().map(AutoMediaTree::toBrowseSongMediaItem)
-                parentId == AutoMediaTree.NODE_RECENT -> loadRecentSongs().map(AutoMediaTree::toBrowseSongMediaItem)
-                parentId == AutoMediaTree.NODE_PLAYLISTS -> loadPlaylists().map(AutoMediaTree::toPlaylistFolderItem)
-                parentId == AutoMediaTree.NODE_OFFLINE -> loadOfflineSongs().map(AutoMediaTree::toBrowseSongMediaItem)
+                parentId == AutoMediaTree.ROOT_ID -> AutoMediaTree.topLevelCategories(locCtx)
+                parentId == AutoMediaTree.NODE_FOR_YOU -> loadForYouSongs().map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
+                parentId == AutoMediaTree.NODE_FAVORITES -> loadFavoriteSongs().map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
+                parentId == AutoMediaTree.NODE_RECENT -> loadRecentSongs().map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
+                parentId == AutoMediaTree.NODE_PLAYLISTS -> loadPlaylists().map { AutoMediaTree.toPlaylistFolderItem(it, locCtx) }
+                parentId == AutoMediaTree.NODE_OFFLINE -> loadOfflineSongs().map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
                 parentId.startsWith(AutoMediaTree.PREFIX_PLAYLIST) -> {
                     val playlistId = parentId.removePrefix(AutoMediaTree.PREFIX_PLAYLIST)
-                    loadPlaylistSongs(playlistId).map(AutoMediaTree::toBrowseSongMediaItem)
+                    loadPlaylistSongs(playlistId).map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
                 }
                 else -> return@withContext LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             }
@@ -237,22 +246,23 @@ class AutoMediaLibraryManager @Inject constructor(
         }
 
     suspend fun getItem(mediaId: String): LibraryResult<MediaItem> = withContext(Dispatchers.IO) {
+        val locCtx = appLocaleManager.localizedContext(context)
         if (mediaId == AutoMediaTree.ROOT_ID) {
-            return@withContext LibraryResult.ofItem(AutoMediaTree.rootMediaItem(), null)
+            return@withContext LibraryResult.ofItem(AutoMediaTree.rootMediaItem(locCtx), null)
         }
-        AutoMediaTree.topLevelCategories().firstOrNull { it.mediaId == mediaId }?.let {
+        AutoMediaTree.topLevelCategories(locCtx).firstOrNull { it.mediaId == mediaId }?.let {
             return@withContext LibraryResult.ofItem(it, null)
         }
         if (mediaId.startsWith(AutoMediaTree.PREFIX_PLAYLIST)) {
             val playlistId = mediaId.removePrefix(AutoMediaTree.PREFIX_PLAYLIST)
             val playlist = loadPlaylists().firstOrNull { it.id == playlistId }
             if (playlist != null) {
-                return@withContext LibraryResult.ofItem(AutoMediaTree.toPlaylistFolderItem(playlist), null)
+                return@withContext LibraryResult.ofItem(AutoMediaTree.toPlaylistFolderItem(playlist, locCtx), null)
             }
         }
         val song = findSongById(mediaId)
         if (song != null) {
-            LibraryResult.ofItem(AutoMediaTree.toBrowseSongMediaItem(song), null)
+            LibraryResult.ofItem(AutoMediaTree.toBrowseSongMediaItem(song, locCtx), null)
         } else {
             LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         }
@@ -268,6 +278,7 @@ class AutoMediaLibraryManager @Inject constructor(
 
     suspend fun getSearchResult(query: String, page: Int, pageSize: Int): List<MediaItem> =
         withContext(Dispatchers.IO) {
+            val locCtx = appLocaleManager.localizedContext(context)
             val results = if (query == lastSearchQuery && lastSearchSongs.isNotEmpty()) {
                 lastSearchSongs
             } else {
@@ -277,7 +288,7 @@ class AutoMediaLibraryManager @Inject constructor(
                     lastSearchSongs = it
                 }
             }
-            AutoMediaTree.pageList(results, page, pageSize).map(AutoMediaTree::toBrowseSongMediaItem)
+            AutoMediaTree.pageList(results, page, pageSize).map { AutoMediaTree.toBrowseSongMediaItem(it, locCtx) }
         }
 
     /**
@@ -303,22 +314,22 @@ class AutoMediaLibraryManager @Inject constructor(
                 limit = 20
             )
             if (matches.isEmpty()) return@withContext null
-            Triple(matches, 0, sourceTitleOverride ?: "Tìm kiếm giọng nói")
+            Triple(matches, 0, sourceTitleOverride ?: appLocaleManager.getString(R.string.auto_voice_search))
         } else {
             val firstId = requestedItems.firstOrNull()?.mediaId.orEmpty()
             when {
                 firstId == AutoMediaTree.NODE_FAVORITES ->
-                    Triple(loadFavoriteSongs(), 0, "Bài hát yêu thích")
+                    Triple(loadFavoriteSongs(), 0, appLocaleManager.getString(R.string.auto_favorites_title))
                 firstId == AutoMediaTree.NODE_RECENT ->
-                    Triple(loadRecentSongs(), 0, "Phát gần đây")
+                    Triple(loadRecentSongs(), 0, appLocaleManager.getString(R.string.auto_recent_title))
                 firstId == AutoMediaTree.NODE_FOR_YOU ->
-                    Triple(loadForYouSongs(), 0, "Nhạc cho hôm nay")
+                    Triple(loadForYouSongs(), 0, appLocaleManager.getString(R.string.auto_for_you_title))
                 firstId == AutoMediaTree.NODE_OFFLINE ->
-                    Triple(loadOfflineSongs(), 0, "Nhạc đã tải xuống")
+                    Triple(loadOfflineSongs(), 0, appLocaleManager.getString(R.string.auto_offline_title))
                 firstId.startsWith(AutoMediaTree.PREFIX_PLAYLIST) -> {
                     val plId = firstId.removePrefix(AutoMediaTree.PREFIX_PLAYLIST)
                     val songs = loadPlaylistSongs(plId)
-                    Triple(songs, 0, "Playlist Android Auto")
+                    Triple(songs, 0, appLocaleManager.getString(R.string.auto_playlist_source))
                 }
                 else -> {
                     val resolvedList = requestedItems.mapNotNull { findSongById(it.mediaId) }
@@ -389,7 +400,7 @@ class AutoMediaLibraryManager @Inject constructor(
                 playbackController.syncExternalSessionPlayback(
                     songs = playable.map { it.first },
                     index = targetIdx,
-                    sourceTitle = snapshot.sourceTitle.ifBlank { "Tiếp tục phát" },
+                    sourceTitle = snapshot.sourceTitle.ifBlank { appLocaleManager.getString(R.string.auto_resume_source) },
                     startPositionMs = resumePos
                 )
             }
@@ -418,13 +429,19 @@ class AutoMediaLibraryManager @Inject constructor(
         )
         val queue = matches.ifEmpty { pool.take(15) }
         val first = queue.firstOrNull()
-            ?: return@withContext Result.failure(IllegalStateException("Chưa có bài hát khả dụng để phát"))
+            ?: return@withContext Result.failure(
+                IllegalStateException(appLocaleManager.getString(R.string.auto_err_no_songs))
+            )
 
         withContext(Dispatchers.Main.immediate) {
             playbackController.playList(
                 songs = queue,
                 shuffle = false,
-                sourceTitle = if (query.isNotBlank()) "Tìm bằng giọng nói: $query" else "Phát bằng giọng nói"
+                sourceTitle = if (query.isNotBlank()) {
+                    appLocaleManager.getString(R.string.auto_voice_search_named, query)
+                } else {
+                    appLocaleManager.getString(R.string.auto_voice_play)
+                }
             )
         }
         Result.success(first)

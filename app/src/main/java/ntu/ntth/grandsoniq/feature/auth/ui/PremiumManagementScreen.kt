@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -159,9 +160,10 @@ internal fun PremiumManagementContent(
     onRetryHistory: () -> Unit
 ) {
     val now = System.currentTimeMillis()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val term = premiumTermStatus(summary.effectiveTier, summary.premiumUntil, now)
-    val expiryDate = remember(summary.premiumUntil) { premiumDate(summary.premiumUntil) }
-    val newExpiryDate = premiumDate(renewedPremiumUntil(summary.premiumUntil, now))
+    val expiryDate = remember(summary.premiumUntil, locale) { premiumDate(summary.premiumUntil, locale) }
+    val newExpiryDate = premiumDate(renewedPremiumUntil(summary.premiumUntil, now), locale)
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -442,8 +444,9 @@ private fun RenewalDateCard(active: Boolean, date: String, modifier: Modifier = 
 
 @Composable
 private fun PaymentHistoryRow(order: PaidPayment) {
-    val date = remember(order.paidAt) { premiumDate(order.paidAt) }
-    val amount = remember(order.amount) { NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(order.amount) }
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val date = remember(order.paidAt, locale) { premiumDate(order.paidAt, locale) }
+    val amount = remember(order.amount, locale) { NumberFormat.getIntegerInstance(locale).format(order.amount) }
     val transaction = remember(order.vnpTransactionNo) {
         order.vnpTransactionNo?.let { number ->
             number.takeIf { it.length <= 12 } ?: "${number.take(6)}…${number.takeLast(4)}"
@@ -597,7 +600,10 @@ private fun PremiumManagementActions(
     val paymentLoading = payment.step == PaymentStep.CREATING || payment.step == PaymentStep.CHECKING
     val requiresSignIn = !signedIn || payment.step == PaymentStep.SIGN_IN
     val enabled = !paymentLoading && (isOnline || requiresSignIn)
-    val activationExpiry = remember(payment.activatedUntilMs) { payment.activatedUntilMs?.let(::premiumDate) }
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val activationExpiry = remember(payment.activatedUntilMs, locale) {
+        payment.activatedUntilMs?.let { premiumDate(it, locale) }
+    }
     val message = when {
         !payment.activatedByPayment -> paymentMessage(payment.step)?.let { stringResource(it) }
         activationExpiry != null -> stringResource(R.string.premium_management_renewed_until, activationExpiry)
@@ -745,6 +751,6 @@ private fun paymentMessage(step: PaymentStep): Int? = when (step) {
     else -> null
 }
 
-private fun premiumDate(timestampMs: Long?): String = timestampMs?.let {
-    SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("vi-VN")).format(Date(it))
+private fun premiumDate(timestampMs: Long?, locale: Locale): String = timestampMs?.let {
+    SimpleDateFormat("dd/MM/yyyy", locale).format(Date(it))
 } ?: "—"

@@ -12,9 +12,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
-import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
@@ -35,7 +37,8 @@ class LibraryViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
     private val networkMonitor: NetworkMonitor,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -81,7 +84,11 @@ class LibraryViewModel @Inject constructor(
                     _uiState.update { state ->
                         state.copy(
                             isSignedIn = signedIn,
-                            user = authUser ?: User(uid = "", displayName = "Khách", listeningTier = "guest"),
+                            user = authUser ?: User(
+                                uid = "",
+                                displayName = appLocaleManager.getString(R.string.library_guest_name),
+                                listeningTier = "guest"
+                            ),
                             playlists = emptyList(),
                             favoriteSongs = emptyList(),
                             recentSongs = emptyList(),
@@ -144,13 +151,17 @@ class LibraryViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 isSignedIn = false,
-                user = User(uid = "", displayName = "Khách", listeningTier = "guest"),
+                user = User(
+                    uid = "",
+                    displayName = appLocaleManager.getString(R.string.library_guest_name),
+                    listeningTier = "guest"
+                ),
                 playlists = emptyList(),
                 favoriteSongs = emptyList(),
                 recentSongs = emptyList(),
                 savedAlbums = emptyList(),
                 followingArtists = emptyList(),
-                feedbackMessage = "Đã đăng xuất tài khoản"
+                feedbackMessage = appLocaleManager.getString(R.string.library_signed_out_msg)
             )
         }
         refresh()
@@ -227,7 +238,7 @@ class LibraryViewModel @Inject constructor(
                             errorMessage = if (current.hasAnyContent) {
                                 null
                             } else {
-                                NetworkErrorMapper.toFriendlyMessage(err, onlineNow)
+                                NetworkErrorMapper.toFriendlyMessage(err, onlineNow, appLocaleManager)
                             }
                         )
                     }
@@ -288,7 +299,7 @@ class LibraryViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLocalPermissionDenied = true,
-                    feedbackMessage = "Bật quyền quét nhạc trong Cài đặt."
+                    feedbackMessage = appLocaleManager.getString(R.string.library_local_perm_settings_toast)
                 )
             }
         }
@@ -322,7 +333,7 @@ class LibraryViewModel @Inject constructor(
         } else {
             _uiState.update {
                 it.copy(
-                    feedbackMessage = "Chưa có quyền đọc nhạc trên máy."
+                    feedbackMessage = appLocaleManager.getString(R.string.library_local_perm_missing_toast)
                 )
             }
         }
@@ -360,14 +371,18 @@ class LibraryViewModel @Inject constructor(
                         isCreatingPlaylist = false,
                         showCreatePlaylistDialog = false,
                         newlyCreatedPlaylistId = created.id,
-                        feedbackMessage = "Đã tạo playlist \"${created.name}\""
+                        feedbackMessage = appLocaleManager.getString(
+                            R.string.library_playlist_created_msg,
+                            created.name
+                        )
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isCreatingPlaylist = false,
-                        feedbackMessage = err.localizedMessage ?: "Không thể tạo playlist"
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.library_playlist_create_err)
                     )
                 }
             }
@@ -375,14 +390,18 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun playSong(song: Song, queue: List<Song>) {
-        playbackController.playSong(song, queue, sourceTitle = "Thư viện")
+        playbackController.playSong(song, queue, sourceTitle = appLocaleManager.getString(R.string.library_source_title))
         viewModelScope.launch { repository.recordSongPlayed(song.id) }
     }
 
     fun playFavorites() {
         val favs = _uiState.value.favoriteSongs
         if (favs.isNotEmpty()) {
-            playbackController.playList(favs, shuffle = false, sourceTitle = "Bài hát đã thích")
+            playbackController.playList(
+                favs,
+                shuffle = false,
+                sourceTitle = appLocaleManager.getString(R.string.library_liked_songs_title)
+            )
             viewModelScope.launch { repository.recordSongPlayed(favs.first().id) }
         }
     }
@@ -393,7 +412,7 @@ class LibraryViewModel @Inject constructor(
         playbackController.playSong(
             song = target,
             queue = mappedQueue.ifEmpty { listOf(target) },
-            sourceTitle = "Nhạc trên thiết bị"
+            sourceTitle = appLocaleManager.getString(R.string.library_local_source_title)
         )
     }
 
@@ -410,7 +429,11 @@ class LibraryViewModel @Inject constructor(
                         }
                         state.copy(
                             favoriteSongs = updatedFavs,
-                            feedbackMessage = if (nowFav) "Đã thêm vào Yêu thích" else "Đã bỏ khỏi Yêu thích"
+                            feedbackMessage = if (nowFav) {
+                                appLocaleManager.getString(R.string.song_favorite_added)
+                            } else {
+                                appLocaleManager.getString(R.string.song_favorite_removed)
+                            }
                         )
                     }
                 }
@@ -435,7 +458,11 @@ class LibraryViewModel @Inject constructor(
                     isScanningLocal = false,
                     hasScannedLocal = true,
                     localDeviceSongs = songs,
-                    feedbackMessage = if (showFeedback) "Tìm thấy ${songs.size} bài nhạc trên thiết bị" else it.feedbackMessage
+                    feedbackMessage = if (showFeedback) {
+                        appLocaleManager.getString(R.string.library_local_found_count, songs.size)
+                    } else {
+                        it.feedbackMessage
+                    }
                 )
             }
         }

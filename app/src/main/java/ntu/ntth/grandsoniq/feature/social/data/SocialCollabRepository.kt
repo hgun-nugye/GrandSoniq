@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,13 +22,19 @@ internal class SocialCollabRepository(
     // ==================== 1. BLEND (2 NGƯỜI, CẬP NHẬT HẰNG NGÀY) ====================
 
     suspend fun getOrCreateDailyBlend(friend: FriendProfile): Result<BlendSession> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val myDoc = db.collection("users").document(myUid).get().await()
         val myListenedCount = (myDoc.getLong("listenedTrackCount") ?: 0L).toInt()
 
         // Chỉ tạo khi cả hai đủ dữ liệu nghe (>= 5 bài không tính nghe riêng tư)
-        require(myListenedCount >= 5 && friend.hasEnoughDataForBlend) {
-            "Cả hai cần nghe ít nhất 5 bài (ở chế độ công khai) để tạo Blend."
+        if (myListenedCount < 5 || !friend.hasEnoughDataForBlend) {
+            throw LocalizedSocialException(
+                messageRes = R.string.social_err_blend_min_songs,
+                fallbackMessage = "Cả hai cần nghe ít nhất 5 bài (ở chế độ công khai) để tạo Blend."
+            )
         }
 
         val pairId = listOf(myUid, friend.id).sorted().joinToString("_")
@@ -85,7 +92,10 @@ internal class SocialCollabRepository(
         initialTrackTitle: String = "",
         initialTrackArtist: String = ""
     ): Result<LiveJamRoom> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val roomRef = db.collection("listeningRooms").document()
         val now = System.currentTimeMillis()
         val room = LiveJamRoom(
@@ -117,14 +127,23 @@ internal class SocialCollabRepository(
     }
 
     suspend fun joinLiveJamRoom(roomId: String): Result<Unit> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val roomRef = db.collection("listeningRooms").document(roomId)
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             val max = (snap.getLong("maxMembers") ?: 6L).toInt()
             if (myUid !in members) {
-                require(members.size < max) { "Phòng Live Jam đã đạt tối đa $max người." }
+                if (members.size >= max) {
+                    throw LocalizedSocialException(
+                        messageRes = R.string.social_err_live_jam_full,
+                        formatArgs = listOf(max),
+                        fallbackMessage = "Phòng Live Jam đã đạt tối đa $max người."
+                    )
+                }
                 tx.update(roomRef, "memberIds", members + myUid)
             }
         }.await()
@@ -197,10 +216,18 @@ internal class SocialCollabRepository(
         targetUid: String,
         role: CollaboratorRole
     ): Result<Unit> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val ref = db.collection("playlists").document(playlistId)
         val snap = ref.get().await()
-        require(snap.getString("ownerId") == myUid) { "Chỉ Chủ playlist mới được phân quyền." }
+        if (snap.getString("ownerId") != myUid) {
+            throw LocalizedSocialException(
+                messageRes = R.string.social_err_owner_only_roles,
+                fallbackMessage = "Chỉ Chủ playlist mới được phân quyền."
+            )
+        }
 
         ref.set(
             mapOf(
@@ -212,13 +239,19 @@ internal class SocialCollabRepository(
     }
 
     suspend fun addTrackToCollaborativePlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
-        val myUid = currentUid ?: error("Chưa đăng nhập")
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
         val ref = db.collection("playlists").document(playlistId)
         val snap = ref.get().await()
         val ownerId = snap.getString("ownerId").orEmpty()
         val membersMap = snap.get("members") as? Map<*, *>
-        require(myUid == ownerId || membersMap?.containsKey(myUid) == true) {
-            "Bạn không phải cộng tác viên của playlist này."
+        if (myUid != ownerId && membersMap?.containsKey(myUid) != true) {
+            throw LocalizedSocialException(
+                messageRes = R.string.social_err_not_collaborator,
+                fallbackMessage = "Bạn không phải cộng tác viên của playlist này."
+            )
         }
         ref.update("songIds", FieldValue.arrayUnion(songId)).await()
     }

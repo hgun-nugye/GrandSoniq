@@ -1,52 +1,53 @@
 package ntu.ntth.grandsoniq.feature.discover.viewmodel
 
+import androidx.annotation.StringRes
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 
-enum class SearchResultTab(val label: String) {
-    ALL("Tất cả"),
-    LOCAL("Trên máy bạn"),
-    SONGS("Bài hát"),
-    ARTISTS("Nghệ sĩ"),
-    ALBUMS("Album"),
-    PLAYLISTS("Playlist")
+enum class SearchResultTab(@param:StringRes val labelRes: Int) {
+    ALL(R.string.search_tab_all),
+    LOCAL(R.string.search_tab_local),
+    SONGS(R.string.search_tab_songs),
+    ARTISTS(R.string.search_tab_artists),
+    ALBUMS(R.string.search_tab_albums),
+    PLAYLISTS(R.string.search_tab_playlists)
 }
 
 sealed interface QuickEntityItem {
     val id: String
     val title: String
-    val subtitle: String
+    val secondaryText: String
     val imageUrl: String
 
     data class SongItem(val song: Song) : QuickEntityItem {
         override val id: String = "song_${song.id}"
         override val title: String = song.title.ifBlank { song.id }
-        override val subtitle: String = "Bài hát • ${song.artistName}"
+        override val secondaryText: String = song.artistName
         override val imageUrl: String = song.coverUrl
     }
 
     data class ArtistItem(val artist: Artist) : QuickEntityItem {
         override val id: String = "artist_${artist.id}"
         override val title: String = artist.name
-        override val subtitle: String = "Nghệ sĩ"
+        override val secondaryText: String = ""
         override val imageUrl: String = artist.avatarUrl
     }
 
     data class AlbumItem(val album: Album) : QuickEntityItem {
         override val id: String = "album_${album.id}"
         override val title: String = album.title
-        override val subtitle: String = "Album • ${album.artistName}"
+        override val secondaryText: String = album.artistName
         override val imageUrl: String = album.coverUrl
     }
 
     data class PlaylistItem(val playlist: Playlist) : QuickEntityItem {
         override val id: String = "playlist_${playlist.id}"
         override val title: String = playlist.name
-        override val subtitle: String =
-            if (playlist.ownerName.isNotBlank()) "Playlist • ${playlist.ownerName}" else "Playlist"
+        override val secondaryText: String = playlist.ownerName
         override val imageUrl: String = playlist.coverUrl
     }
 }

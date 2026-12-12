@@ -138,6 +138,10 @@ cd scripts\firebase
 node migrate_many_to_many.js --dry-run
 node migrate_many_to_many.js
 
+# 1b. Bổ sung trường language_code cho bảng user_settings (không làm mất cài đặt cũ)
+node migrate_user_settings_language.js --dry-run
+node migrate_user_settings_language.js
+
 # 2. Gán lại hoặc thêm nghệ sĩ kết hợp cho 1 bài hát đang có
 node link_song_relations.js set-artists <songId> <artistId1>,<artistId2>
 node link_song_relations.js add-artists <songId> <artistId2>

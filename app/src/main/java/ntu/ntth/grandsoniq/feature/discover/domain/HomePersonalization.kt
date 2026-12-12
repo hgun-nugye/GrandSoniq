@@ -24,12 +24,20 @@ internal data class HomePersonalizationSignals(
             weeklySongPlayCounts.isNotEmpty()
 }
 
+internal sealed interface PlaylistMatchReason {
+    data class Artist(val artistName: String) : PlaylistMatchReason
+    data object FavoriteSongs : PlaylistMatchReason
+    data object RecentSongs : PlaylistMatchReason
+    data class Genre(val genreName: String) : PlaylistMatchReason
+    data object Taste : PlaylistMatchReason
+}
+
 internal data class PersonalizedPlaylistItem(
     val playlist: Playlist,
     val displayCoverUrl: String,
     val songCount: Int,
     val matchScore: Int,
-    val matchReason: String?
+    val matchReason: PlaylistMatchReason?
 )
 
 internal object HomePersonalization {
@@ -256,7 +264,7 @@ internal object HomePersonalization {
         tasteProfile: TasteProfile,
         signals: HomePersonalizationSignals,
         artistNameById: Map<String, String>
-    ): Pair<Int, String?> {
+    ): Pair<Int, PlaylistMatchReason?> {
         if (!signals.hasSignals) return 0 to null
 
         var score = 0
@@ -313,14 +321,14 @@ internal object HomePersonalization {
             }
         }
 
-        val reason = when {
+        val reason: PlaylistMatchReason? = when {
             score <= 0 -> null
             matchedArtistId != null && !artistNameById[matchedArtistId].isNullOrBlank() ->
-                "Có nhạc của ${artistNameById[matchedArtistId]}"
-            matchedFavSongs > 0 -> "Dựa trên bài hát yêu thích"
-            matchedRecentSongs > 0 -> "Từ lịch sử nghe gần đây"
-            matchedGenres.isNotEmpty() -> "Hợp thể loại ${matchedGenres.first()}"
-            else -> "Gợi ý theo gu của bạn"
+                PlaylistMatchReason.Artist(artistNameById[matchedArtistId].orEmpty())
+            matchedFavSongs > 0 -> PlaylistMatchReason.FavoriteSongs
+            matchedRecentSongs > 0 -> PlaylistMatchReason.RecentSongs
+            matchedGenres.isNotEmpty() -> PlaylistMatchReason.Genre(matchedGenres.first())
+            else -> PlaylistMatchReason.Taste
         }
 
         return score to reason

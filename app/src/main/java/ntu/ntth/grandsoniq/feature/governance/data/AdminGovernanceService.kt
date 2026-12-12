@@ -11,12 +11,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
@@ -53,6 +55,7 @@ import javax.inject.Singleton
 @Singleton
 class AdminGovernanceService @Inject constructor(
     private val accessControlManager: AccessControlManager,
+    private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore
 ) {
@@ -62,7 +65,7 @@ class AdminGovernanceService @Inject constructor(
     suspend fun loadMyPublishers(): Result<List<Publisher>> = withContext(Dispatchers.IO) {
         runCatching {
             val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
-            val uid = user?.uid ?: auth.currentUser?.uid ?: error("Chưa đăng nhập")
+            val uid = user?.uid ?: auth.currentUser?.uid ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val isAdmin = PermissionChecker.hasAdminRole(user, AdminRole.ADMIN)
             val snap = if (isAdmin) {
                 firestore.collection("publishers").limit(30).get().await()
@@ -82,8 +85,8 @@ class AdminGovernanceService @Inject constructor(
         logoUrl: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(publisherId.isNotBlank()) { "Thiếu mã đơn vị phát hành" }
-            require(name.isNotBlank()) { "Tên đơn vị phát hành không được trống" }
+            require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_pub_id) }
+            require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_pub_name) }
             accessControlManager.requireFresh(
                 permission = AppPermission.MANAGE_OWN_PUBLISHER_PROFILE,
                 targetPublisherId = publisherId
@@ -119,13 +122,13 @@ class AdminGovernanceService @Inject constructor(
         isPremium: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(title.isNotBlank()) { "Vui lòng nhập tên bài hát" }
-            require(publisherId.isNotBlank()) { "Vui lòng chọn đơn vị phát hành" }
+            require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
+            require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_select_pub) }
 
             val freshUser = accessControlManager.requireFresh(
                 permission = AppPermission.SUBMIT_PUBLISHER_CONTENT,
                 targetPublisherId = publisherId
-            ) ?: error("Chưa đăng nhập")
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val publisher = firestore.collection("publishers")
                 .document(publisherId)
                 .get()
@@ -222,13 +225,13 @@ class AdminGovernanceService @Inject constructor(
         coverUrl: String
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(title.isNotBlank()) { "Vui lòng nhập tên album" }
-            require(publisherId.isNotBlank()) { "Vui lòng chọn đơn vị phát hành" }
+            require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_album_title) }
+            require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_select_pub) }
 
             val freshUser = accessControlManager.requireFresh(
                 permission = AppPermission.SUBMIT_PUBLISHER_CONTENT,
                 targetPublisherId = publisherId
-            ) ?: error("Chưa đăng nhập")
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val publisher = firestore.collection("publishers")
                 .document(publisherId)
                 .get()
@@ -282,7 +285,7 @@ class AdminGovernanceService @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
-                    ?: error("Chưa đăng nhập")
+                    ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
                 val publishers = if (user.representedPublishers.isNotEmpty()) {
                     user.representedPublishers
                 } else {
@@ -448,10 +451,10 @@ class AdminGovernanceService @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val reviewer = accessControlManager.requireFresh(AppPermission.REVIEW_SUBMISSIONS)
-                ?: error("Chưa đăng nhập")
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val collection = if (type == "album") "albums" else "songs"
             val docSnap = firestore.collection(collection).document(targetId).get().await()
-            if (!docSnap.exists()) error("Không tìm thấy nội dung cần kiểm duyệt")
+            if (!docSnap.exists()) error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
 
             val submittedByUid = docSnap.getString("submitted_by_uid")
                 ?: docSnap.getString("submittedByUid").orEmpty()
@@ -516,7 +519,7 @@ class AdminGovernanceService @Inject constructor(
         isVerified: Boolean
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "Tên nghệ sĩ không được trống" }
+            require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_artist_name) }
             accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
             val docRef = if (artistId.isNullOrBlank()) {
                 firestore.collection("artists").document()
@@ -549,8 +552,8 @@ class AdminGovernanceService @Inject constructor(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val user = accessControlManager.requireFresh(AppPermission.SUBMIT_FEEDBACK_REPORT)
-                ?: error("Cần đăng nhập để gửi phản hồi")
-            require(content.isNotBlank()) { "Vui lòng nhập nội dung phản hồi" }
+                ?: error(appLocaleManager.getString(R.string.gov_err_login_to_report))
+            require(content.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_report) }
             val docRef = firestore.collection("feedback_reports").document()
             val now = Timestamp.now()
             docRef.set(
@@ -593,7 +596,7 @@ class AdminGovernanceService @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val actor = accessControlManager.requireFresh(AppPermission.HANDLE_FEEDBACK_REPORTS)
-                ?: error("Chưa đăng nhập")
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
 
             val payload = JSONObject().apply {
                 put("reportId", reportId)
@@ -657,8 +660,8 @@ class AdminGovernanceService @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val actor = accessControlManager.requireFresh(AppPermission.LOCK_UNLOCK_ACCOUNTS)
-                ?: error("Chưa đăng nhập")
-            require(targetUid != actor.uid) { "Không thể tự khóa tài khoản đang đăng nhập" }
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            require(targetUid != actor.uid) { appLocaleManager.getString(R.string.gov_err_cannot_lock_self) }
             val nextStatus = if (locked) "locked" else "active"
             val payload = JSONObject().apply {
                 put("targetUid", targetUid)
@@ -687,8 +690,8 @@ class AdminGovernanceService @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val actor = accessControlManager.requireFresh(AppPermission.ASSIGN_REVOKE_ROLES)
-                ?: error("Chưa đăng nhập")
-            require(targetUid.isNotBlank()) { "Thiếu UID tài khoản" }
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            require(targetUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_uid) }
             val roleKeys = roles.map { it.key }.sorted()
 
             val payload = JSONObject().apply {
@@ -754,10 +757,10 @@ class AdminGovernanceService @Inject constructor(
         status: PublisherStatus
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "Tên Publisher không được trống" }
-            require(representativeUid.isNotBlank()) { "Phải chọn UID User đại diện (representative_uid)" }
+            require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_pub_name) }
+            require(representativeUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_rep_uid) }
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
-                ?: error("Chưa đăng nhập")
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
 
             val docRef = if (publisherId.isNullOrBlank()) {
                 firestore.collection("publishers").document()
@@ -909,7 +912,7 @@ class AdminGovernanceService @Inject constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?: return@withContext CloudCallOutcome.NotDeployed
             val token = auth.currentUser?.getIdToken(false)?.await()?.token
-                ?: return@withContext CloudCallOutcome.ServerRejected("Bạn chưa đăng nhập")
+                ?: return@withContext CloudCallOutcome.ServerRejected(appLocaleManager.getString(R.string.gov_err_not_logged_in_short))
             val url = URL("https://$FUNCTIONS_REGION-$projectId.cloudfunctions.net/$functionName")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6_000
@@ -932,7 +935,7 @@ class AdminGovernanceService @Inject constructor(
                     }.getOrDefault("")
                     val message = runCatching {
                         JSONObject(errBody).optJSONObject("error")?.optString("message").orEmpty()
-                    }.getOrDefault("").ifBlank { "Máy chủ từ chối thao tác (HTTP $code)" }
+                    }.getOrDefault("").ifBlank { appLocaleManager.getString(R.string.gov_err_server_http, code) }
                     return@withContext CloudCallOutcome.ServerRejected(message)
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }

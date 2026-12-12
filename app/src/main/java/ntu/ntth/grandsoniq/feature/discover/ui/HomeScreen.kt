@@ -89,6 +89,7 @@ import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.discover.domain.PersonalizedPlaylistItem
+import ntu.ntth.grandsoniq.feature.discover.domain.PlaylistMatchReason
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
@@ -204,6 +205,15 @@ internal fun HomeScreen(
         val pageWidth = minOf(HomeDesign.SongPage, (maxWidth - 58.dp).coerceAtLeast(1.dp))
         val density = LocalDensity.current
         var headerHeight by remember { mutableStateOf(HomeDesign.Header) }
+        val songSectionTitle = stringResource(
+            if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
+        )
+        val playlistSectionTitle = stringResource(
+            if (featuredPlaylists.any { it.matchScore > 0 }) R.string.home_playlists_for_you else R.string.home_playlists_suggested
+        )
+        val artistSectionTitle = stringResource(
+            if (state.personalizationSignals.preferredArtistIds.isNotEmpty()) R.string.home_artists_for_you else R.string.home_artists_section
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().homeScrollBlur(),
@@ -219,8 +229,8 @@ internal fun HomeScreen(
                     OfflineEmptyState(
                         onOpenDownloads = onOpenOffline,
                         onRetry = onRetry,
-                        title = "Bạn đang ngoại tuyến",
-                        subtitle = "Kết nối mạng để tải Trang chủ, hoặc mở ngay các bài hát bạn đã tải về máy."
+                        title = stringResource(R.string.offline_empty_title),
+                        subtitle = stringResource(R.string.home_offline_subtitle)
                     )
                 }
             } else if (state.errorMessage != null && !state.hasAnyContent) {
@@ -236,7 +246,7 @@ internal fun HomeScreen(
             ) {
                 item {
                     Text(
-                        "Chưa có bài hát, album hoặc nghệ sĩ.",
+                        stringResource(R.string.home_all_empty),
                         Modifier.padding(horizontal = SidePadding),
                         color = Muted
                     )
@@ -251,11 +261,6 @@ internal fun HomeScreen(
                 }
             }
             if (recommendedSongs.isNotEmpty()) {
-                val songSectionTitle = if (state.personalizationSignals.hasSignals) {
-                    "Gợi ý cho bạn"
-                } else {
-                    "Bắt đầu nghe"
-                }
                 item {
                     HomeSection(songSectionTitle, snap = true, headerSpacing = 12.dp) {
                         items(recommendedSongs.chunked(3)) { songs ->
@@ -295,17 +300,14 @@ internal fun HomeScreen(
             if (state.hasAnyContent && !state.isOfflineEmpty && recommendedSongs.isEmpty()) {
                 item {
                     EmptyHomeSection(
-                        if (state.personalizationSignals.hasSignals) "Gợi ý cho bạn" else "Bắt đầu nghe",
+                        stringResource(
+                            if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
+                        ),
                         R.string.discover_empty
                     )
                 }
             }
             if (featuredPlaylists.isNotEmpty()) {
-                val playlistSectionTitle = if (featuredPlaylists.any { it.matchScore > 0 }) {
-                    "Playlist dành cho bạn"
-                } else {
-                    "Playlist gợi ý"
-                }
                 item {
                     HomeSection(playlistSectionTitle) {
                         items(featuredPlaylists, key = { it.playlist.id }) { item ->
@@ -318,18 +320,15 @@ internal fun HomeScreen(
                 }
             }
             if (featuredArtists.isNotEmpty()) {
-                val artistSectionTitle = if (state.personalizationSignals.preferredArtistIds.isNotEmpty()) {
-                    "Nghệ sĩ dành cho bạn"
-                } else {
-                    "Nghệ sĩ"
-                }
                 item {
                     HomeSection(artistSectionTitle, itemSpacing = 16.dp) {
                         itemsIndexed(featuredArtists, key = { _, artist -> artist.id }) { index, artist ->
                             val isPreferred = artist.id in state.personalizationSignals.preferredArtistIds
                             ArtworkCard(
                                 title = artist.name,
-                                subtitle = if (isPreferred) "Bạn yêu thích" else "Nghệ sĩ",
+                                subtitle = stringResource(
+                                    if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
+                                ),
                                 url = artist.avatarUrl.ifBlank { artist.coverUrl },
                                 gradientIndex = index,
                                 fallbackIcon = Icons.Rounded.Person,
@@ -340,14 +339,14 @@ internal fun HomeScreen(
                 }
             }
             if (state.hasAnyContent && !state.isOfflineEmpty && featuredArtists.isEmpty()) {
-                item { EmptyHomeSection("Nghệ sĩ", R.string.home_artists_empty) }
+                item { EmptyHomeSection(stringResource(R.string.home_artists_section), R.string.home_artists_empty) }
             }
             if (featuredAlbums.isNotEmpty()) {
                 item {
                     HomeSection(
-                        title = "Album nổi bật",
+                        title = stringResource(R.string.home_albums_featured),
                         itemSpacing = 14.dp,
-                        actionLabel = if (state.albums.size > 3) "Xem tất cả" else null,
+                        actionLabel = if (state.albums.size > 3) stringResource(R.string.home_see_all) else null,
                         onActionClick = { showAllAlbumsSheet = true }
                     ) {
                         items(featuredAlbums, key = { it.id }) { album ->
@@ -360,7 +359,7 @@ internal fun HomeScreen(
                 }
             }
             if (state.hasAnyContent && !state.isOfflineEmpty && featuredAlbums.isEmpty()) {
-                item { EmptyHomeSection("Album nổi bật", R.string.home_albums_empty) }
+                item { EmptyHomeSection(stringResource(R.string.home_albums_featured), R.string.home_albums_empty) }
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HomeDesign.DockFade).homeEdgeTint(top = false))
@@ -395,13 +394,13 @@ private fun WeeklyMusicDnaBanner(
     val topArtistName = dna?.topArtist?.artistName?.takeIf { it.isNotBlank() }
     val minutes = dna?.totalMinutes ?: 0L
     val subtitle = when {
-        dna == null || !dna.hasData -> "Khám phá top nghệ sĩ, bài hát và thời lượng nghe trong tuần"
+        dna == null || !dna.hasData -> stringResource(R.string.home_dna_empty_subtitle)
         topArtistName != null && minutes > 0L ->
-            "$minutes phút tuần này · Nghe nhiều: $topArtistName"
+            stringResource(R.string.home_dna_minutes_artist, minutes, topArtistName)
         topArtistName != null ->
-            "Tuần này: ${dna.totalPlays} lượt nghe · Nổi bật: $topArtistName"
+            stringResource(R.string.home_dna_plays_artist, dna.totalPlays, topArtistName)
         else ->
-            "${dna.totalPlays} lượt nghe tuần này · Chạm để xem Story"
+            stringResource(R.string.home_dna_plays_story, dna.totalPlays)
     }
 
     Row(
@@ -436,12 +435,12 @@ private fun WeeklyMusicDnaBanner(
             Icon(Icons.Rounded.AutoAwesome, null, tint = Accent, modifier = Modifier.size(30.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Music DNA Tuần", color = HomeDesign.OnLime, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(stringResource(R.string.nav_source_music_dna), color = HomeDesign.OnLime, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold)
             Text(subtitle, color = HomeDesign.DnaMuted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(34.dp).background(HomeDesign.OnLime, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.ChevronRight, "Xem Music DNA", tint = Accent)
+            Icon(Icons.Outlined.ChevronRight, stringResource(R.string.home_dna_view_desc), tint = Accent)
         }
     }
 }
@@ -532,9 +531,21 @@ private fun PersonalizedPlaylistCard(
     onClick: () -> Unit
 ) {
     val playlist = item.playlist
-    val owner = playlist.ownerName.ifBlank { "GrandSoniq" }
-    val countLabel = if (item.songCount > 0) "${item.songCount} bài" else "Playlist"
-    val subtitle = item.matchReason ?: "$owner · $countLabel"
+    val owner = playlist.ownerName.ifBlank { stringResource(R.string.app_name) }
+    val countLabel = if (item.songCount > 0) {
+        stringResource(R.string.home_playlist_songs_count, item.songCount)
+    } else {
+        stringResource(R.string.home_playlist_fallback)
+    }
+    val reasonLabel = when (val reason = item.matchReason) {
+        is PlaylistMatchReason.Artist -> stringResource(R.string.home_match_artist, reason.artistName)
+        PlaylistMatchReason.FavoriteSongs -> stringResource(R.string.home_match_favorites)
+        PlaylistMatchReason.RecentSongs -> stringResource(R.string.home_match_recent)
+        is PlaylistMatchReason.Genre -> stringResource(R.string.home_match_genre, reason.genreName)
+        PlaylistMatchReason.Taste -> stringResource(R.string.home_match_taste)
+        null -> null
+    }
+    val subtitle = reasonLabel ?: "$owner · $countLabel"
 
     Column(
         modifier = Modifier
@@ -562,7 +573,7 @@ private fun PersonalizedPlaylistCard(
                         .padding(8.dp)
                 ) {
                     Text(
-                        text = "Hợp gu bạn",
+                        text = stringResource(R.string.home_playlist_match_badge),
                         color = Accent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -648,7 +659,11 @@ private fun HomeAlbumCard(
     onClick: () -> Unit
 ) {
     val year = remember(album.releaseDate) { DateTimeUtils.formatYear(album.releaseDate) }
-    val trackCountText = if (album.songIds.isNotEmpty()) "${album.songIds.size} bài hát" else "Album"
+    val trackCountText = if (album.songIds.isNotEmpty()) {
+        stringResource(R.string.home_album_tracks_count, album.songIds.size)
+    } else {
+        stringResource(R.string.home_album_fallback)
+    }
     val subtitle = listOf(album.artistName, trackCountText, year)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
@@ -715,7 +730,7 @@ private fun AllAlbumsBottomSheet(
                 .padding(bottom = 20.dp)
         ) {
             Text(
-                text = "Tất cả Album (${albums.size})",
+                text = stringResource(R.string.home_all_albums_title, albums.size),
                 color = Foreground,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -731,7 +746,11 @@ private fun AllAlbumsBottomSheet(
             ) {
                 items(albums, key = { it.id }) { album ->
                     val year = DateTimeUtils.formatYear(album.releaseDate)
-                    val trackLabel = if (album.songIds.isNotEmpty()) "${album.songIds.size} bài hát" else "Album"
+                    val trackLabel = if (album.songIds.isNotEmpty()) {
+                        stringResource(R.string.home_album_tracks_count, album.songIds.size)
+                    } else {
+                        stringResource(R.string.home_album_fallback)
+                    }
                     val meta = listOf(album.artistName, trackLabel, year)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
@@ -969,7 +988,7 @@ private fun MediaText(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ArrowDownward,
-                            contentDescription = "Đã tải",
+                            contentDescription = stringResource(R.string.common_downloaded),
                             tint = Background,
                             modifier = Modifier.size(9.dp)
                         )

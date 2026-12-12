@@ -214,12 +214,12 @@ internal fun DiscoverScreen(
                 }
                 SongListDetail(
                     title = if (selectedGenre != null) {
-                        "Top 50 ${selectedGenre.name}"
+                        stringResource(R.string.discover_top_50_genre, selectedGenre.name)
                     } else {
                         stringResource(R.string.discover_chart)
                     },
                     subtitle = if (selectedGenre != null) {
-                        "${sortedItems.size} bài hát tiêu biểu"
+                        stringResource(R.string.discover_featured_songs_count, sortedItems.size)
                     } else {
                         null
                     },
@@ -270,8 +270,8 @@ internal fun DiscoverScreen(
                             OfflineEmptyState(
                                 onOpenDownloads = onOpenOffline,
                                 onRetry = viewModel::retryAll,
-                                title = "Khám phá đang ngoại tuyến",
-                                subtitle = "Kết nối mạng để xem Bảng xếp hạng, Phát hành mới và Thể loại, hoặc nghe nhạc đã tải xuống.",
+                                title = stringResource(R.string.discover_offline_title),
+                                subtitle = stringResource(R.string.discover_offline_subtitle),
                                 modifier = Modifier.padding(horizontal = 0.dp)
                             )
                         }
@@ -739,7 +739,7 @@ private fun DiscoverSongText(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ArrowDownward,
-                            contentDescription = "Đã tải",
+                            contentDescription = stringResource(R.string.common_downloaded),
                             tint = Background,
                             modifier = Modifier.size(10.dp)
                         )

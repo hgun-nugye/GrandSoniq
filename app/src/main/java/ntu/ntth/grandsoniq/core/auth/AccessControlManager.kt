@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toPublisherSafe
@@ -36,6 +38,7 @@ import javax.inject.Singleton
 class AccessControlManager @Inject constructor(
     private val authRepository: AuthRepository,
     private val tierConfigAndQuotaRepository: TierConfigAndQuotaRepository,
+    private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore
 ) {
@@ -91,19 +94,27 @@ class AccessControlManager @Inject constructor(
         nowMs = nowMs
     )
 
+    private fun localizeResult(result: PermissionCheckResult): PermissionCheckResult =
+        when (result) {
+            is PermissionCheckResult.Denied -> result.localizedWith(appLocaleManager)
+            PermissionCheckResult.Allowed -> result
+        }
+
     fun check(
         permission: AppPermission,
         targetPublisherId: String? = null,
         emitDenialEvent: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
-        val result = PermissionChecker.check(
-            user = _currentUser.value,
-            permission = permission,
-            targetPublisherId = targetPublisherId,
-            config = currentTierConfig(),
-            usage = currentDailyUsage(nowMs),
-            nowMs = nowMs
+        val result = localizeResult(
+            PermissionChecker.check(
+                user = _currentUser.value,
+                permission = permission,
+                targetPublisherId = targetPublisherId,
+                config = currentTierConfig(),
+                usage = currentDailyUsage(nowMs),
+                nowMs = nowMs
+            )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
             _denialEvents.tryEmit(result)
@@ -116,11 +127,13 @@ class AccessControlManager @Inject constructor(
         emitDenialEvent: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
-        val result = PermissionChecker.checkAudioQuality(
-            user = _currentUser.value,
-            quality = quality,
-            config = currentTierConfig(),
-            nowMs = nowMs
+        val result = localizeResult(
+            PermissionChecker.checkAudioQuality(
+                user = _currentUser.value,
+                quality = quality,
+                config = currentTierConfig(),
+                nowMs = nowMs
+            )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
             _denialEvents.tryEmit(result)
@@ -133,11 +146,13 @@ class AccessControlManager @Inject constructor(
         emitDenialEvent: Boolean = true,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
-        val result = PermissionChecker.checkCanPlaySong(
-            user = _currentUser.value,
-            song = song,
-            config = currentTierConfig(),
-            nowMs = nowMs
+        val result = localizeResult(
+            PermissionChecker.checkCanPlaySong(
+                user = _currentUser.value,
+                song = song,
+                config = currentTierConfig(),
+                nowMs = nowMs
+            )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
             _denialEvents.tryEmit(result)
@@ -154,10 +169,12 @@ class AccessControlManager @Inject constructor(
         if (tier == ListeningTier.GUEST && !PermissionChecker.isLocked(user)) {
             return PermissionCheckResult.Allowed
         }
-        val result = tierConfigAndQuotaRepository.tryReserveQuotaSync(
-            user = user,
-            quotaType = QuotaType.SKIP_SONG,
-            nowMs = nowMs
+        val result = localizeResult(
+            tierConfigAndQuotaRepository.tryReserveQuotaSync(
+                user = user,
+                quotaType = QuotaType.SKIP_SONG,
+                nowMs = nowMs
+            )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
             _denialEvents.tryEmit(result)
@@ -167,9 +184,11 @@ class AccessControlManager @Inject constructor(
 
     suspend fun tryConsumeAiPlaylist(emitDenialEvent: Boolean = true): PermissionCheckResult {
         val freshUser = fetchFreshUser()
-        val result = tierConfigAndQuotaRepository.consumeQuota(
-            user = freshUser,
-            quotaType = QuotaType.AI_PLAYLIST
+        val result = localizeResult(
+            tierConfigAndQuotaRepository.consumeQuota(
+                user = freshUser,
+                quotaType = QuotaType.AI_PLAYLIST
+            )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
             _denialEvents.tryEmit(result)
@@ -178,7 +197,7 @@ class AccessControlManager @Inject constructor(
     }
 
     fun reportDenial(denied: PermissionCheckResult.Denied) {
-        _denialEvents.tryEmit(denied)
+        _denialEvents.tryEmit(denied.localizedWith(appLocaleManager))
     }
 
     fun hasEffectivePremium(nowMs: Long = System.currentTimeMillis()): Boolean =
@@ -193,12 +212,14 @@ class AccessControlManager @Inject constructor(
         emitDenialEvent: Boolean = true
     ): User? {
         val freshUser = fetchFreshUser()
-        when (val check = PermissionChecker.check(
-            user = freshUser,
-            permission = permission,
-            targetPublisherId = targetPublisherId,
-            config = currentTierConfig(),
-            usage = currentDailyUsage()
+        when (val check = localizeResult(
+            PermissionChecker.check(
+                user = freshUser,
+                permission = permission,
+                targetPublisherId = targetPublisherId,
+                config = currentTierConfig(),
+                usage = currentDailyUsage()
+            )
         )) {
             PermissionCheckResult.Allowed -> return freshUser
             is PermissionCheckResult.Denied -> {
@@ -260,7 +281,7 @@ class AccessControlManager @Inject constructor(
 
     suspend fun attemptSelfPrivilegeEscalationTest(): Result<String> {
         val uid = auth.currentUser?.uid
-            ?: return Result.success("Guest chưa đăng nhập: client lẫn server đều từ chối sửa quyền.")
+            ?: return Result.success(appLocaleManager.getString(R.string.security_test_guest_roles))
         val userEsc = runCatching {
             firestore.collection("users").document(uid)
                 .update(mapOf("listening_tier" to "premium", "account_status" to "active"))
@@ -275,7 +296,7 @@ class AccessControlManager @Inject constructor(
         }
         if (userEsc.getOrDefault(false) || roleEsc.getOrDefault(false)) {
             return Result.success(
-                "CẢNH BÁO: Ghi trực tiếp vào users hoặc user_roles thành công — hãy triển khai firestore.rules mới lên Firebase!"
+                appLocaleManager.getString(R.string.security_test_roles_warning)
             )
         }
         val err = userEsc.exceptionOrNull() ?: roleEsc.exceptionOrNull()
@@ -284,10 +305,10 @@ class AccessControlManager @Inject constructor(
             msg.contains("Missing or insufficient permissions", ignoreCase = true)
         ) {
             Result.success(
-                "An toàn (Server chặn thành công): Security Rules từ chối (PERMISSION_DENIED) khi User cố tự nâng gói hoặc tự cấp role trong user_roles."
+                appLocaleManager.getString(R.string.security_test_roles_safe)
             )
         } else {
-            Result.success("Bị từ chối trên server: $msg")
+            Result.success(appLocaleManager.getString(R.string.security_test_server_rejected, msg))
         }
     }
 

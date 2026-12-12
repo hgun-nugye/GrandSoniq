@@ -13,8 +13,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import java.io.File
@@ -27,6 +29,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class DownloadResult { Saved, Removed, PremiumRequired, WifiRequired, Failed }
+
+internal fun DownloadResult.feedbackMessage(localeManager: AppLocaleManager): String? = when (this) {
+    DownloadResult.Saved -> localeManager.getString(R.string.download_saved_one_msg)
+    DownloadResult.Removed -> localeManager.getString(R.string.download_removed_msg)
+    DownloadResult.WifiRequired -> localeManager.getString(R.string.download_wifi_required)
+    DownloadResult.Failed -> localeManager.getString(R.string.download_failed_msg)
+    DownloadResult.PremiumRequired -> null
+}
 
 internal fun DownloadResult.feedbackMessage(): String? = when (this) {
     DownloadResult.Saved -> "Đã lưu nghe ngoại tuyến"

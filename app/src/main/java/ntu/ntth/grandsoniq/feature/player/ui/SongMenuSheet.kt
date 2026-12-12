@@ -53,6 +53,9 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Playlist
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -141,7 +144,7 @@ internal fun SongMenuSheetContent(
             },
             supportingContent = {
                 Text(
-                    text = song.artistName.ifBlank { "Nghệ sĩ" },
+                    text = song.artistName.ifBlank { stringResource(R.string.common_artist) },
                     color = GrandSoniqTextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -162,32 +165,32 @@ internal fun SongMenuSheetContent(
 
         SongMenuActionItem(
             icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            label = if (isFavorite) "Bỏ khỏi bài hát yêu thích" else "Thêm vào bài hát yêu thích",
+            label = stringResource(if (isFavorite) R.string.song_action_unfavorite else R.string.song_action_favorite),
             tint = if (isFavorite) GrandSoniqAccent else GrandSoniqTextPrimary,
             onClick = onToggleFavorite
         )
         SongMenuActionItem(
             icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-            label = "Thêm vào playlist",
+            label = stringResource(R.string.song_menu_add_to_playlist),
             onClick = onAddToPlaylist
         )
         SongMenuActionItem(
             icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-            label = "Phát tiếp theo",
+            label = stringResource(R.string.song_menu_play_next),
             onClick = onPlayNext
         )
         SongMenuActionItem(
             icon = Icons.AutoMirrored.Rounded.QueueMusic,
-            label = "Thêm vào danh sách chờ",
+            label = stringResource(R.string.song_menu_add_to_queue),
             onClick = onAddToQueue
         )
         if (onDownloadClick != null) {
             SongMenuActionItem(
                 icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Outlined.Download,
                 label = when {
-                    isDownloading -> "Đang tải xuống..."
-                    isDownloaded -> "Đã tải xuống (Nhấn để xóa)"
-                    else -> "Tải xuống nghe ngoại tuyến"
+                    isDownloading -> stringResource(R.string.song_menu_downloading)
+                    isDownloaded -> stringResource(R.string.song_menu_downloaded_remove)
+                    else -> stringResource(R.string.song_action_download_offline)
                 },
                 tint = if (isDownloaded || isDownloading) GrandSoniqAccent else GrandSoniqTextPrimary,
                 onClick = onDownloadClick
@@ -196,14 +199,14 @@ internal fun SongMenuSheetContent(
         if (onOpenLyrics != null) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Lyrics,
-                label = "Xem lời bài hát",
+                label = stringResource(R.string.song_menu_view_lyrics),
                 onClick = onOpenLyrics
             )
         }
         if (onOpenSleepTimer != null) {
             SongMenuActionItem(
                 icon = Icons.Outlined.Bedtime,
-                label = "Hẹn giờ tắt nhạc & Chất lượng",
+                label = stringResource(R.string.song_menu_timer_quality),
                 onClick = onOpenSleepTimer
             )
         }
@@ -212,32 +215,32 @@ internal fun SongMenuSheetContent(
             artists.forEach { (artistId, artistName) ->
                 SongMenuActionItem(
                     icon = Icons.Rounded.Person,
-                    label = "Xem hồ sơ nghệ sĩ ($artistName)",
+                    label = stringResource(R.string.album_view_artist_named, artistName),
                     onClick = { onOpenArtistById(artistId) }
                 )
             }
         } else if (onOpenArtist != null && song.artistId.isNotBlank()) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Person,
-                label = "Xem hồ sơ nghệ sĩ (${song.artistName})",
+                label = stringResource(R.string.album_view_artist_named, song.artistName),
                 onClick = onOpenArtist
             )
         }
         if (onOpenAlbum != null && song.albumId.isNotBlank()) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Album,
-                label = "Xem album",
+                label = stringResource(R.string.artist_view_album),
                 onClick = onOpenAlbum
             )
         }
         SongMenuActionItem(
             icon = Icons.Rounded.Share,
-            label = "Chia sẻ bài hát",
+            label = stringResource(R.string.share_song_chooser),
             onClick = onShare
         )
         SongMenuActionItem(
             icon = Icons.Outlined.Info,
-            label = "Thông tin bài hát",
+            label = stringResource(R.string.song_menu_song_info),
             onClick = onShowSongInfo
         )
     }
@@ -288,7 +291,7 @@ fun AddToPlaylistDialog(
         textContentColor = GrandSoniqTextPrimary,
         title = {
             Text(
-                text = "Thêm vào playlist",
+                text = stringResource(R.string.song_menu_add_to_playlist),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -306,7 +309,7 @@ fun AddToPlaylistDialog(
                 }
                 playlists.isEmpty() -> {
                     Text(
-                        text = "Bạn chưa có playlist nào có thể chỉnh sửa. Hãy tạo playlist mới trong mục Thư viện.",
+                        text = stringResource(R.string.song_menu_no_editable_playlists),
                         color = GrandSoniqTextMuted,
                         fontSize = 14.sp
                     )
@@ -338,14 +341,14 @@ fun AddToPlaylistDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${playlist.songIds.size} bài hát",
+                                        text = stringResource(R.string.home_album_tracks_count, playlist.songIds.size),
                                         color = GrandSoniqTextMuted,
                                         fontSize = 12.sp
                                     )
                                 }
                                 if (alreadyInside) {
                                     Text(
-                                        text = "Đã có",
+                                        text = stringResource(R.string.song_menu_already_in_playlist),
                                         color = GrandSoniqAccent,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -359,7 +362,7 @@ fun AddToPlaylistDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.common_close), color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -371,7 +374,8 @@ fun SongInfoDialog(
     currentQuality: AudioQuality,
     onDismiss: () -> Unit
 ) {
-    val availableQualities = song.availableAudioQualities().joinToString(" · ") { it.label }
+    val context = LocalContext.current
+    val availableQualities = song.availableAudioQualities().joinToString(" · ") { context.getString(it.labelRes) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GrandSoniqPanel,
@@ -379,26 +383,26 @@ fun SongInfoDialog(
         textContentColor = GrandSoniqTextMuted,
         title = {
             Text(
-                text = "Thông tin bài hát",
+                text = stringResource(R.string.song_menu_song_info),
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoRow("Tên bài hát", song.title)
-                InfoRow("Nghệ sĩ", song.artistName.ifBlank { "Đang cập nhật" })
-                if (song.genre.isNotBlank()) InfoRow("Thể loại", song.genre)
-                if (song.mood.isNotBlank()) InfoRow("Tâm trạng", song.mood)
-                InfoRow("Thời lượng", DateTimeUtils.formatTrackDuration(song.duration))
-                InfoRow("Lượt nghe", song.playCount.toString())
-                InfoRow("Đang phát chất lượng", currentQuality.label)
-                InfoRow("Chất lượng khả dụng", availableQualities)
-                if (song.isPremium) InfoRow("Gói", "GrandSoniq Premium")
+                InfoRow(stringResource(R.string.song_info_title), song.title)
+                InfoRow(stringResource(R.string.song_info_artist), song.artistName.ifBlank { stringResource(R.string.song_info_updating) })
+                if (song.genre.isNotBlank()) InfoRow(stringResource(R.string.song_info_genre), song.genre)
+                if (song.mood.isNotBlank()) InfoRow(stringResource(R.string.song_info_mood), song.mood)
+                InfoRow(stringResource(R.string.song_info_duration), DateTimeUtils.formatTrackDuration(song.duration))
+                InfoRow(stringResource(R.string.song_info_plays), song.playCount.toString())
+                InfoRow(stringResource(R.string.song_info_playing_quality), stringResource(currentQuality.labelRes))
+                InfoRow(stringResource(R.string.song_info_available_qualities), availableQualities)
+                if (song.isPremium) InfoRow(stringResource(R.string.song_info_tier_label), stringResource(R.string.song_info_tier_premium))
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.common_close), color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
             }
         }
     )

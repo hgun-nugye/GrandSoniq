@@ -6,6 +6,8 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
@@ -20,7 +22,8 @@ import javax.inject.Singleton
 @Singleton
 internal class DiscoverRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val cacheStore: CatalogCacheStore
+    private val cacheStore: CatalogCacheStore,
+    private val appLocaleManager: AppLocaleManager
 ) {
     suspend fun loadCachedHome(): HomeCatalogSnapshot? =
         cacheStore.readHomeSnapshot()?.let { snapshot ->
@@ -73,7 +76,7 @@ internal class DiscoverRepository @Inject constructor(
             return@coroutineScope Result.failure(
                 songsRes.exceptionOrNull()
                     ?: albumsRes.exceptionOrNull()
-                    ?: IllegalStateException("Không thể tải dữ liệu Trang chủ")
+                    ?: IllegalStateException(appLocaleManager.getString(R.string.home_load_failed))
             )
         }
 

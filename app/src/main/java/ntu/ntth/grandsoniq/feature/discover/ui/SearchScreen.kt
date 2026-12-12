@@ -164,7 +164,7 @@ internal fun SearchScreen(
                 if (state.query.isNotEmpty()) {
                     Icon(
                         Icons.Default.Close,
-                        contentDescription = "Xóa",
+                        contentDescription = stringResource(R.string.common_delete),
                         tint = Muted,
                         modifier = Modifier
                             .size(20.dp)
@@ -210,7 +210,7 @@ internal fun SearchScreen(
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = tab.label,
+                            text = stringResource(tab.labelRes),
                             color = if (isSelected) Color(0xFF101311) else Foreground,
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
@@ -227,7 +227,11 @@ internal fun SearchScreen(
             state.query.isBlank() -> {
                 if (state.recentSearches.isEmpty()) {
                     Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
-                        Text(text = "Chưa có lịch sử tìm kiếm gần đây", color = Muted, fontSize = 14.sp)
+                        Text(
+                            text = stringResource(R.string.search_recent_empty),
+                            color = Muted,
+                            fontSize = 14.sp
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -241,13 +245,13 @@ internal fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Tìm kiếm gần đây",
+                                    text = stringResource(R.string.search_recent_title),
                                     color = Foreground,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Xóa tất cả",
+                                    text = stringResource(R.string.search_clear_all),
                                     color = Muted,
                                     fontSize = 13.sp,
                                     modifier = Modifier.clickable { viewModel.clearAllRecentSearches() }
@@ -279,7 +283,12 @@ internal fun SearchScreen(
                                     onClick = { viewModel.removeRecentSearch(keyword) },
                                     modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Xóa mục này", tint = Muted, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.search_remove_item_desc),
+                                        tint = Muted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -298,7 +307,7 @@ internal fun SearchScreen(
             // TRẠNG THÁI B: Gợi ý khi đang gõ (3 dòng chữ + 3 dòng chủ thể + Xem tất cả)
             !state.showAllResults -> {
                 if (state.isEmptyResult) {
-                    EmptyTabMessage(message = "Không tìm thấy kết quả cho '${state.query}'")
+                    EmptyTabMessage(message = stringResource(R.string.search_no_results, state.query))
                 } else {
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
@@ -367,8 +376,21 @@ internal fun SearchScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val entitySubtitle = when (entity) {
+                                        is QuickEntityItem.SongItem ->
+                                            stringResource(R.string.search_subtitle_song, entity.secondaryText)
+                                        is QuickEntityItem.ArtistItem ->
+                                            stringResource(R.string.common_artist)
+                                        is QuickEntityItem.AlbumItem ->
+                                            stringResource(R.string.search_subtitle_album, entity.secondaryText)
+                                        is QuickEntityItem.PlaylistItem -> if (entity.secondaryText.isNotBlank()) {
+                                            stringResource(R.string.search_subtitle_playlist, entity.secondaryText)
+                                        } else {
+                                            stringResource(R.string.home_playlist_fallback)
+                                        }
+                                    }
                                     Text(
-                                        text = entity.subtitle,
+                                        text = entitySubtitle,
                                         color = Muted,
                                         fontSize = 13.sp,
                                         maxLines = 1,
@@ -389,7 +411,7 @@ internal fun SearchScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Xem tất cả kết quả",
+                                    text = stringResource(R.string.search_see_all_results),
                                     color = Accent,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -409,12 +431,16 @@ internal fun SearchScreen(
                         // TAB TẤT CẢ: Hiển thị đầy đủ các mục như Figma
                         SearchResultTab.ALL -> {
                             if (state.isEmptyResult) {
-                                item { EmptyTabMessage(message = "Không tìm thấy kết quả cho '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_results, state.query)
+                                    )
+                                }
                             } else {
                                 // 1. Kết quả phù hợp nhất
                                 state.topResult?.let { top ->
                                     item {
-                                        SectionTitle("Kết quả phù hợp nhất")
+                                        SectionTitle(stringResource(R.string.search_top_result))
                                         Spacer(Modifier.height(10.dp))
                                         TopResultCard(
                                             item = top,
@@ -431,14 +457,14 @@ internal fun SearchScreen(
                                 }
                                 // 2. Bài hát
                                 if (state.titleMatchedSongs.isNotEmpty()) {
-                                    item { SectionTitle("Bài hát") }
+                                    item { SectionTitle(stringResource(R.string.search_tab_songs)) }
                                     items(state.titleMatchedSongs.take(4)) { song ->
                                         SearchSongItemRow(song = song, onClick = { onSongClick(song) })
                                     }
                                 }
                                 // 3. Khớp trong lời bài hát
                                 if (state.lyricsMatchedSongs.isNotEmpty()) {
-                                    item { SectionTitle("Khớp trong lời bài hát") }
+                                    item { SectionTitle(stringResource(R.string.search_lyrics_matches)) }
                                     items(state.lyricsMatchedSongs.take(3)) { song ->
                                         val snippet = state.matchedLyricsSnippets[song.id].orEmpty()
                                         LyricsMatchCard(
@@ -451,21 +477,21 @@ internal fun SearchScreen(
                                 }
                                 // 4. Nghệ sĩ
                                 if (state.artists.isNotEmpty()) {
-                                    item { SectionTitle("Nghệ sĩ") }
+                                    item { SectionTitle(stringResource(R.string.search_tab_artists)) }
                                     items(state.artists.take(3)) { artist ->
                                         SearchArtistRow(artist = artist, onClick = { onArtistClick(artist) })
                                     }
                                 }
                                 // 5. Album
                                 if (state.albums.isNotEmpty()) {
-                                    item { SectionTitle("Album") }
+                                    item { SectionTitle(stringResource(R.string.search_tab_albums)) }
                                     items(state.albums.take(3)) { album ->
                                         SearchAlbumRow(album = album, onClick = { onAlbumClick(album) })
                                     }
                                 }
                                 // 6. Playlist
                                 if (state.playlists.isNotEmpty()) {
-                                    item { SectionTitle("Playlist") }
+                                    item { SectionTitle(stringResource(R.string.search_tab_playlists)) }
                                     items(state.playlists.take(3)) { playlist ->
                                         SearchPlaylistRow(playlist = playlist, onClick = { onPlaylistClick(playlist) })
                                     }
@@ -474,7 +500,11 @@ internal fun SearchScreen(
                         }
                         SearchResultTab.LOCAL -> {
                             if (state.localSongs.isEmpty()) {
-                                item { EmptyTabMessage(message = "Không có bài hát nào trên máy khớp '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_local_matches, state.query)
+                                    )
+                                }
                             } else {
                                 items(state.localSongs) { localSong ->
                                     Row(
@@ -496,7 +526,9 @@ internal fun SearchScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = localSong.artistName.ifBlank { "Nghệ sĩ không xác định" },
+                                                text = localSong.artistName.ifBlank {
+                                                    stringResource(R.string.search_unknown_artist)
+                                                },
                                                 color = Muted,
                                                 fontSize = 14.sp,
                                                 maxLines = 1,
@@ -509,7 +541,11 @@ internal fun SearchScreen(
                         }
                         SearchResultTab.SONGS -> {
                             if (state.songs.isEmpty()) {
-                                item { EmptyTabMessage(message = "Không tìm thấy bài hát nào cho '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_songs, state.query)
+                                    )
+                                }
                             } else {
                                 items(state.songs) { song ->
                                     SearchSongItemRow(song = song, onClick = { onSongClick(song) })
@@ -518,7 +554,11 @@ internal fun SearchScreen(
                         }
                         SearchResultTab.ARTISTS -> {
                             if (state.artists.isEmpty()) {
-                                item { EmptyTabMessage(message = "Không tìm thấy nghệ sĩ nào cho '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_artists, state.query)
+                                    )
+                                }
                             } else {
                                 items(state.artists) { artist ->
                                     SearchArtistRow(artist = artist, onClick = { onArtistClick(artist) })
@@ -527,7 +567,11 @@ internal fun SearchScreen(
                         }
                         SearchResultTab.ALBUMS -> {
                             if (state.albums.isEmpty()) {
-                                item { EmptyTabMessage(message = "Không tìm thấy album nào cho '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_albums, state.query)
+                                    )
+                                }
                             } else {
                                 items(state.albums) { album ->
                                     SearchAlbumRow(album = album, onClick = { onAlbumClick(album) })
@@ -536,7 +580,11 @@ internal fun SearchScreen(
                         }
                         SearchResultTab.PLAYLISTS -> {
                             if (state.playlists.isEmpty()) {
-                                item { EmptyTabMessage(message = "Không tìm thấy playlist nào cho '${state.query}'") }
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_playlists, state.query)
+                                    )
+                                }
                             } else {
                                 items(state.playlists) { playlist ->
                                     SearchPlaylistRow(playlist = playlist, onClick = { onPlaylistClick(playlist) })
@@ -584,10 +632,10 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = when (item) {
-                    is QuickEntityItem.SongItem -> "Bài hát"
-                    is QuickEntityItem.ArtistItem -> "Nghệ sĩ"
-                    is QuickEntityItem.AlbumItem -> "Album"
-                    is QuickEntityItem.PlaylistItem -> "Playlist"
+                    is QuickEntityItem.SongItem -> stringResource(R.string.search_badge_song)
+                    is QuickEntityItem.ArtistItem -> stringResource(R.string.common_artist)
+                    is QuickEntityItem.AlbumItem -> stringResource(R.string.home_album_fallback)
+                    is QuickEntityItem.PlaylistItem -> stringResource(R.string.home_playlist_fallback)
                 },
                 color = Muted,
                 fontSize = 12.sp
@@ -600,9 +648,9 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (item !is QuickEntityItem.ArtistItem) {
+            if (item !is QuickEntityItem.ArtistItem && item.secondaryText.isNotBlank()) {
                 Text(
-                    text = item.subtitle.substringAfter("• ").trim(),
+                    text = item.secondaryText,
                     color = Muted,
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -620,7 +668,7 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
             if (availability == SongPlaybackAvailability.AVAILABLE) {
                 Icon(
                     Icons.Default.PlayArrow,
-                    contentDescription = "Phát",
+                    contentDescription = stringResource(R.string.common_play),
                     tint = Color(0xFF101311),
                     modifier = Modifier.size(26.dp)
                 )
@@ -764,7 +812,7 @@ private fun SearchArtistRow(artist: Artist, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(text = "Nghệ sĩ", color = Muted, fontSize = 13.sp)
+            Text(text = stringResource(R.string.common_artist), color = Muted, fontSize = 13.sp)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
     }
@@ -821,7 +869,11 @@ private fun SearchPlaylistRow(playlist: Playlist, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (playlist.ownerName.isNotBlank()) "Playlist • ${playlist.ownerName}" else "Playlist",
+                text = if (playlist.ownerName.isNotBlank()) {
+                    stringResource(R.string.search_subtitle_playlist, playlist.ownerName)
+                } else {
+                    stringResource(R.string.home_playlist_fallback)
+                },
                 color = Muted,
                 fontSize = 13.sp,
                 maxLines = 1,

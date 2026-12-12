@@ -23,6 +23,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.AccountDeletionResult
 import ntu.ntth.grandsoniq.core.model.PersonalDataExportResult
 import ntu.ntth.grandsoniq.core.model.PersonalDataExportSummary
@@ -61,6 +63,7 @@ class PersonalDataRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val settingsRepository: SettingsRepository,
     private val authRepository: AuthRepository,
+    private val appLocaleManager: AppLocaleManager,
     @param:ApplicationContext private val appContext: Context
 ) {
 
@@ -71,9 +74,12 @@ class PersonalDataRepository @Inject constructor(
             !firebaseUser.email.isNullOrBlank()
         val hasFacebookProvider = FacebookAuthProvider.PROVIDER_ID in providerIds
         val desc = when {
-            hasPasswordProvider -> "Email & Mật khẩu (${firebaseUser.email.orEmpty()})"
-            hasFacebookProvider -> "Facebook (${firebaseUser.email?.ifBlank { firebaseUser.uid } ?: firebaseUser.uid})"
-            else -> "Phiên đăng nhập Firebase (${firebaseUser.uid.take(8)}...)"
+            hasPasswordProvider -> appLocaleManager.getString(R.string.privacy_provider_email, firebaseUser.email.orEmpty())
+            hasFacebookProvider -> appLocaleManager.getString(
+                R.string.privacy_provider_facebook,
+                firebaseUser.email?.ifBlank { firebaseUser.uid } ?: firebaseUser.uid
+            )
+            else -> appLocaleManager.getString(R.string.privacy_provider_firebase, firebaseUser.uid.take(8))
         }
         return IdentityProviderStatus(
             uid = firebaseUser.uid,
@@ -91,11 +97,11 @@ class PersonalDataRepository @Inject constructor(
     suspend fun exportMyPersonalData(): Result<PersonalDataExportResult> = withContext(Dispatchers.IO) {
         runCatching {
             val firebaseUser = auth.currentUser
-                ?: throw SecurityException("Bạn cần đăng nhập để xuất dữ liệu cá nhân.")
+                ?: throw SecurityException(appLocaleManager.getString(R.string.privacy_err_need_login_export))
             val uid = PersonalDataSecurityGuard.requireSelfOwner(firebaseUser.uid, firebaseUser.uid)
 
             val freshToken = firebaseUser.getIdToken(true).await()?.token
-                ?: throw SecurityException("Không thể xác thực phiên đăng nhập.")
+                ?: throw SecurityException(appLocaleManager.getString(R.string.privacy_err_invalid_session))
 
             val deviceSettingsJson = loadLocalDeviceSettingsJson()
 
@@ -160,27 +166,30 @@ class PersonalDataRepository @Inject constructor(
     ): Result<AccountDeletionResult> = withContext(Dispatchers.IO) {
         runCatching {
             val firebaseUser = auth.currentUser
-                ?: throw SecurityException("Bạn cần đăng nhập để xóa tài khoản.")
+                ?: throw SecurityException(appLocaleManager.getString(R.string.privacy_err_need_login_delete))
             PersonalDataSecurityGuard.requireSelfOwner(firebaseUser.uid, firebaseUser.uid)
 
             if (!PersonalDataSecurityGuard.isValidDeletionPhrase(confirmationPhrase)) {
                 throw IllegalArgumentException(
-                    "Vui lòng nhập chính xác '${PersonalDataSecurityGuard.DELETE_CONFIRMATION_PHRASE}' để xác nhận."
+                    appLocaleManager.getString(
+                        R.string.privacy_err_confirm_phrase,
+                        PersonalDataSecurityGuard.DELETE_CONFIRMATION_PHRASE
+                    )
                 )
             }
 
             val identity = currentIdentityStatus()
             if (identity.requiresPasswordReauth) {
                 if (password.isBlank()) {
-                    throw IllegalArgumentException("Vui lòng nhập mật khẩu hiện tại để xác nhận danh tính.")
+                    throw IllegalArgumentException(appLocaleManager.getString(R.string.privacy_err_enter_password))
                 }
                 val credential = EmailAuthProvider.getCredential(identity.email, password)
                 try {
                     firebaseUser.reauthenticate(credential).await()
                 } catch (e: FirebaseAuthInvalidCredentialsException) {
-                    throw SecurityException("Mật khẩu xác nhận không chính xác.", e)
+                    throw SecurityException(appLocaleManager.getString(R.string.privacy_err_wrong_password), e)
                 } catch (e: FirebaseAuthRecentLoginRequiredException) {
-                    throw SecurityException("Vui lòng đăng nhập lại trước khi xóa tài khoản.", e)
+                    throw SecurityException(appLocaleManager.getString(R.string.privacy_err_relogin_required), e)
                 }
             } else {
                 firebaseUser.reload().await()
@@ -188,7 +197,7 @@ class PersonalDataRepository @Inject constructor(
 
             // Làm mới ID Token sau bước re-authentication để `auth_time` phía server đạt điều kiện
             val freshToken = firebaseUser.getIdToken(true).await()?.token
-                ?: throw SecurityException("Không thể làm mới mã xác thực danh tính.")
+                ?: throw SecurityException(appLocaleManager.getString(R.string.privacy_err_refresh_token))
 
             val payload = JSONObject().apply {
                 put("confirmationPhrase", PersonalDataSecurityGuard.DELETE_CONFIRMATION_PHRASE)
@@ -201,7 +210,7 @@ class PersonalDataRepository @Inject constructor(
                 is CloudOutcome.Success -> outcome.data
                 is CloudOutcome.ServerRejected -> throw IllegalStateException(outcome.message)
                 CloudOutcome.NotDeployed -> throw IllegalStateException(
-                    "Chức năng xóa tài khoản yêu cầu Cloud Function 'requestAccountDeletion' đang hoạt động trên máy chủ."
+                    appLocaleManager.getString(R.string.privacy_err_delete_requires_cf)
                 )
             }
 
@@ -223,12 +232,13 @@ class PersonalDataRepository @Inject constructor(
                 legalRetentionRecordId = serverResult.optString("legalRetentionRecordId"),
                 retentionYears = serverResult.optInt("retentionYears", 5),
                 message = serverResult.optString("message")
-                    .ifBlank { "Tài khoản và dữ liệu cá nhân đã được xóa thành công." }
+                    .ifBlank { appLocaleManager.getString(R.string.privacy_delete_default_success) }
             )
         }
     }
 
     private suspend fun loadLocalDeviceSettingsJson(): JSONObject {
+        val language = settingsRepository.language.value
         val quality = settingsRepository.audioQuality.first()
         val wifiOnly = settingsRepository.wifiOnlyDownload.first()
         val dataSaver = settingsRepository.dataSaver.first()
@@ -238,6 +248,7 @@ class PersonalDataRepository @Inject constructor(
         val playerPrefs = settingsRepository.observePlayerPreferences().first()
 
         return JSONObject().apply {
+            put("languageCode", language.code)
             put("audioQuality", quality.key)
             put("wifiOnlyDownload", wifiOnly)
             put("dataSaver", dataSaver)
@@ -387,6 +398,7 @@ class PersonalDataRepository @Inject constructor(
             })
             put("settings", JSONObject().apply {
                 put("cloudSettings", JSONObject().apply {
+                    put("languageCode", user.settings.languageCode)
                     put("audioQuality", user.settings.audioQuality)
                     put("wifiOnlyDownload", user.settings.wifiOnlyDownload)
                     put("dataSaver", user.settings.dataSaver)
@@ -529,7 +541,7 @@ class PersonalDataRepository @Inject constructor(
                     }.getOrDefault("")
                     val message = runCatching {
                         JSONObject(errBody).optJSONObject("error")?.optString("message").orEmpty()
-                    }.getOrDefault("").ifBlank { "Máy chủ từ chối thao tác (HTTP $code)" }
+                    }.getOrDefault("").ifBlank { appLocaleManager.getString(R.string.privacy_err_server_rejected, code) }
                     return CloudOutcome.ServerRejected(message)
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }

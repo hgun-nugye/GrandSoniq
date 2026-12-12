@@ -60,7 +60,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -72,11 +75,11 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
-enum class MainNavTab(val label: String) {
-    HOME("Trang chủ"),
-    DISCOVER("Khám phá"),
-    LIBRARY("Thư viện"),
-    FRIENDS("Bạn bè")
+enum class MainNavTab(val label: String, @param:StringRes val labelRes: Int) {
+    HOME("Trang chủ", R.string.nav_home),
+    DISCOVER("Khám phá", R.string.nav_discover),
+    LIBRARY("Thư viện", R.string.nav_library),
+    FRIENDS("Bạn bè", R.string.nav_friends)
 }
 
 @Composable
@@ -112,7 +115,7 @@ fun GrandSoniqArtwork(
 
 @Composable
 fun PrimaryPlayPillButton(
-    text: String = "Phát",
+    text: String = stringResource(R.string.common_play),
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -199,12 +202,12 @@ fun GrandSoniqBottomNavBar(
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = tab.label,
+                    contentDescription = stringResource(tab.labelRes),
                     tint = tint,
                     modifier = Modifier.size(21.dp)
                 )
                 Text(
-                    text = tab.label,
+                    text = stringResource(tab.labelRes),
                     color = tint,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
@@ -239,7 +242,7 @@ fun ErrorStateView(
             textAlign = TextAlign.Center
         )
         TextButton(onClick = onRetry) {
-            Text("Thử lại", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.common_retry), color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -280,9 +283,9 @@ fun SpotifyOfflineBanner(
         val fgColor = if (isOnline) GrandSoniqOnAccent else GrandSoniqTextPrimary
         val icon = if (isOnline) Icons.Outlined.Wifi else Icons.Outlined.WifiOff
         val message = if (isOnline) {
-            "Đã kết nối lại Internet"
+            stringResource(R.string.network_reconnected)
         } else {
-            "Bạn đang ngoại tuyến · Chỉ phát được nhạc đã tải"
+            stringResource(R.string.network_offline_banner)
         }
         Row(
             modifier = Modifier
@@ -308,7 +311,7 @@ fun SpotifyOfflineBanner(
             )
             if (!isOnline) {
                 Text(
-                    text = "Tải xuống",
+                    text = stringResource(R.string.network_downloads_action),
                     color = GrandSoniqAccent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -326,8 +329,8 @@ fun OfflineEmptyState(
     onOpenDownloads: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Bạn đang ngoại tuyến",
-    subtitle: String = "Kết nối mạng để khám phá nội dung mới, hoặc nghe ngay nhạc bạn đã tải về máy."
+    title: String = stringResource(R.string.offline_empty_title),
+    subtitle: String = stringResource(R.string.offline_empty_subtitle)
 ) {
     Column(
         modifier = modifier
@@ -380,7 +383,7 @@ fun OfflineEmptyState(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Mở nhạc đã tải xuống",
+                text = stringResource(R.string.offline_open_downloads),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -391,7 +394,7 @@ fun OfflineEmptyState(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = GrandSoniqTextPrimary),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Thử lại", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.common_retry), fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

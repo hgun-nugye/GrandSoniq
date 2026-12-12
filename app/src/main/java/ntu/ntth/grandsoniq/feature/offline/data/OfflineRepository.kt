@@ -5,8 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
 import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.database.mapper.toDomain
@@ -25,6 +27,22 @@ sealed interface BatchDownloadOutcome {
         val failedCount: Int,
         val lastError: String? = null
     ) : BatchDownloadOutcome
+
+    fun feedbackMessage(localeManager: AppLocaleManager): String? = when (this) {
+        Removed -> localeManager.getString(R.string.download_removed_msg)
+        is PremiumRequired -> null
+        is Denied -> message
+        is Completed -> when {
+            downloadedCount > 0 && failedCount == 0 ->
+                if (downloadedCount == 1) localeManager.getString(R.string.download_saved_one_msg)
+                else localeManager.getString(R.string.download_saved_many_msg, downloadedCount)
+            downloadedCount > 0 && failedCount > 0 ->
+                localeManager.getString(R.string.download_partial_msg, downloadedCount, failedCount)
+            downloadedCount == 0 && failedCount == 0 ->
+                lastError ?: localeManager.getString(R.string.download_no_valid_songs)
+            else -> lastError ?: localeManager.getString(R.string.download_failed_msg)
+        }
+    }
 
     fun feedbackMessage(): String? = when (this) {
         Removed -> "Đã xóa bản tải xuống"
@@ -56,7 +74,7 @@ interface OfflineRepository {
 
     suspend fun toggleDownloads(songs: List<Song>): BatchDownloadOutcome {
         val uniqueSongs = songs.filter { it.id.isNotBlank() }.distinctBy { it.id }
-        if (uniqueSongs.isEmpty()) return BatchDownloadOutcome.Completed(0, 0, "Không có bài hát hợp lệ")
+        if (uniqueSongs.isEmpty()) return BatchDownloadOutcome.Completed(0, 0, null)
 
         val missing = uniqueSongs.filter { getLocalAudioPathIfDownloaded(it.id) == null }
         if (missing.isEmpty()) {

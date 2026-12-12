@@ -9,11 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
@@ -90,7 +92,8 @@ class PlaybackController internal constructor(
     private val localAudioPathResolver: suspend (String) -> String? = { null },
     private val isNetworkOnline: () -> Boolean = { true },
     private val legacyLocalAudioPathResolver: (String) -> String? = { null },
-    private val offlinePlaybackAccessChecker: suspend (Long) -> OfflinePlaybackAccess? = { null }
+    private val offlinePlaybackAccessChecker: suspend (Long) -> OfflinePlaybackAccess? = { null },
+    private val appLocaleManager: AppLocaleManager? = null
 ) : MediaPlaybackBridge.Listener {
 
     @Inject
@@ -100,7 +103,8 @@ class PlaybackController internal constructor(
         offlineRepository: OfflineRepository,
         networkMonitor: NetworkMonitor,
         offlineMusic: OfflineMusicRepository,
-        billingRepository: BillingRepository
+        billingRepository: BillingRepository,
+        appLocaleManager: AppLocaleManager
     ) : this(
         mediaBridge = mediaBridge,
         sleepTimerManager = sleepTimerManager,
@@ -108,7 +112,8 @@ class PlaybackController internal constructor(
         localAudioPathResolver = offlineRepository::getLocalAudioPathIfDownloaded,
         isNetworkOnline = { networkMonitor.currentStatus().isOnline },
         legacyLocalAudioPathResolver = offlineMusic::localPlaybackUrl,
-        offlinePlaybackAccessChecker = billingRepository::refreshOfflinePlaybackAccess
+        offlinePlaybackAccessChecker = billingRepository::refreshOfflinePlaybackAccess,
+        appLocaleManager = appLocaleManager
     )
 
     private val _snapshot = MutableStateFlow(PlaybackUiSnapshot())
@@ -330,7 +335,7 @@ class PlaybackController internal constructor(
         }
         val gateResult = songPermissionGate?.invoke(song)
         if (gateResult is PermissionCheckResult.Denied) {
-            _snapshot.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = gateResult.message) }
+            _snapshot.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = deniedMessage(gateResult)) }
             return
         }
         val url = song.resolveAudioUrl(current.actualCurrentQuality)
@@ -338,7 +343,7 @@ class PlaybackController internal constructor(
             _snapshot.update {
                 it.copy(
                     isPlaying = false,
-                    errorMessage = MISSING_AUDIO_URL_MESSAGE
+                    errorMessage = missingAudioUrlMessage()
                 )
             }
             return
@@ -505,7 +510,7 @@ class PlaybackController internal constructor(
         if (q.isEmpty()) return
         val skipGate = skipPermissionGate?.invoke()
         if (skipGate is PermissionCheckResult.Denied) {
-            _snapshot.update { it.copy(errorMessage = skipGate.message) }
+            _snapshot.update { it.copy(errorMessage = deniedMessage(skipGate)) }
             return
         }
         if (!isNetworkOnline()) {
@@ -538,7 +543,7 @@ class PlaybackController internal constructor(
         queuePreparationId++
         val skipGate = skipPermissionGate?.invoke()
         if (skipGate is PermissionCheckResult.Denied) {
-            _snapshot.update { it.copy(errorMessage = skipGate.message) }
+            _snapshot.update { it.copy(errorMessage = deniedMessage(skipGate)) }
             return
         }
         val prevIdx = if (current.currentIndex - 1 < 0) q.lastIndex else current.currentIndex - 1
@@ -754,7 +759,7 @@ class PlaybackController internal constructor(
             startTrackAt(
                 queue = appendedQueue,
                 index = nextIdx,
-                sourceTitle = "Autoplay · Tương tự ${seedSong.title}"
+                sourceTitle = autoplaySourceTitle(seedSong.title)
             )
         }
     }
@@ -773,7 +778,7 @@ class PlaybackController internal constructor(
     override fun onPlaybackError(message: String) {
         offlinePlaybackCheckJob?.cancel()
         val friendly = if (!isNetworkOnline()) {
-            OFFLINE_UNAVAILABLE_MESSAGE
+            offlineUnavailableMessage()
         } else {
             message
         }
@@ -949,7 +954,7 @@ class PlaybackController internal constructor(
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = gateResult.message
+                        errorMessage = deniedMessage(gateResult)
                     )
                 }
                 return
@@ -1004,7 +1009,7 @@ class PlaybackController internal constructor(
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = MISSING_AUDIO_URL_MESSAGE,
+                        errorMessage = missingAudioUrlMessage(),
                         offlinePlaybackNotice = source.notice
                     )
                 }
@@ -1016,7 +1021,7 @@ class PlaybackController internal constructor(
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = OFFLINE_UNAVAILABLE_MESSAGE
+                        errorMessage = offlineUnavailableMessage()
                     )
                 }
                 return@launch
@@ -1128,6 +1133,19 @@ class PlaybackController internal constructor(
         }
         return fallbackPositionMs
     }
+
+    private fun missingAudioUrlMessage(): String =
+        appLocaleManager?.getString(R.string.player_err_missing_audio_url) ?: MISSING_AUDIO_URL_MESSAGE
+
+    private fun offlineUnavailableMessage(): String =
+        appLocaleManager?.getString(R.string.player_err_offline_unplayable) ?: OFFLINE_UNAVAILABLE_MESSAGE
+
+    private fun deniedMessage(denied: PermissionCheckResult.Denied): String =
+        appLocaleManager?.let { denied.localizedWith(it).message } ?: denied.message
+
+    private fun autoplaySourceTitle(seedTitle: String): String =
+        appLocaleManager?.getString(R.string.player_autoplay_source, seedTitle)
+            ?: "Autoplay · Tương tự $seedTitle"
 
     companion object {
         private const val RESTART_THRESHOLD_MS = 3_000L

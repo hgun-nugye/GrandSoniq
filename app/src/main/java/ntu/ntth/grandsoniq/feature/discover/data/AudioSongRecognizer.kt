@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.mapper.SimpleJson
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import java.io.ByteArrayOutputStream
@@ -219,7 +220,8 @@ object RecognitionMatcher {
 @Singleton
 class AudioSongRecognizer @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val appLocaleManager: AppLocaleManager
 ) {
     private val _amplitude = MutableStateFlow(0f)
     val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
@@ -249,7 +251,9 @@ class AudioSongRecognizer @Inject constructor(
     suspend fun captureMicrophoneClip(durationMs: Long = 5_000L): Result<RecordedAudioClip> =
         withContext(Dispatchers.IO) {
             if (!hasRecordPermission()) {
-                return@withContext Result.failure(SecurityException("Chưa được cấp quyền ghi âm microphone"))
+                return@withContext Result.failure(
+                    SecurityException(appLocaleManager.getString(R.string.rec_mic_permission_err))
+                )
             }
 
             cancelled.set(false)
@@ -277,7 +281,9 @@ class AudioSongRecognizer @Inject constructor(
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                 recorder.release()
-                return@withContext Result.failure(IllegalStateException("Không thể khởi tạo micro để thu âm"))
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.rec_mic_init_err))
+                )
             }
 
             val collected = ArrayList<Short>(sampleRate * 6)
@@ -317,7 +323,9 @@ class AudioSongRecognizer @Inject constructor(
             }
 
             if (cancelled.get()) {
-                return@withContext Result.failure(IllegalStateException("Đã hủy nhận diện"))
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.rec_cancelled))
+                )
             }
 
             Result.success(
