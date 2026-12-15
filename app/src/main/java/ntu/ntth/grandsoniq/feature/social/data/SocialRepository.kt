@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -114,43 +115,7 @@ internal class SocialRepository(
                     val isMeByEmail = !myEmail.isNullOrBlank() && docEmail.equals(myEmail, ignoreCase = true)
                     !isMeById && !isMeByEmail
                 }
-                .mapNotNull { doc ->
-                    val name = listOf("display_name", "name", "displayName", "username")
-                        .firstNotNullOfOrNull { key ->
-                            doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
-                        }
-                        ?: return@mapNotNull null
-                    val rawAvatar = listOf("avatar_url", "avatarUrl", "photoUrl", "photo_url")
-                        .firstNotNullOfOrNull { key ->
-                            doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
-                        }
-                        .orEmpty()
-                    val resolvedAvatar = if (
-                        rawAvatar.isBlank() ||
-                        (rawAvatar.contains("graph.facebook.com", ignoreCase = true) &&
-                            !rawAvatar.contains("access_token=", ignoreCase = true))
-                    ) {
-                        profileAvatar
-                    } else {
-                        rawAvatar
-                    }
-                    FriendProfile(
-                        id = doc.id,
-                        name = name,
-                        avatarUrl = resolvedAvatar,
-                        username = doc.getString("username") ?: doc.id,
-                        followerCount = (doc.getLong("followerCount") ?: 0L).toInt(),
-                        followingCount = (doc.getLong("followingCount") ?: 0L).toInt(),
-                        totalViews = doc.getLong("totalViews") ?: 0L,
-                        isPrivateListening = doc.getBoolean("isPrivateListening") ?: false,
-                        currentSongId = doc.getString("currentSongId"),
-                        currentSongTitle = doc.getString("currentSongTitle"),
-                        currentSongArtist = doc.getString("currentSongArtist"),
-                        currentSongCover = doc.getString("currentSongCover"),
-                        recentReactionEmoji = doc.getString("recentReactionEmoji"),
-                        listenedTrackCount = (doc.getLong("listenedTrackCount") ?: 0L).toInt()
-                    )
-                }
+                .mapNotNull(::mapPerson)
                 .sortedByDescending { it.trendingScore }
 
             trySend(list)
@@ -171,6 +136,47 @@ internal class SocialRepository(
             auth.removeAuthStateListener(authListener)
             listener.remove()
         }
+    }
+
+    suspend fun loadPerson(uid: String): FriendProfile? =
+        db.collection("users").document(uid).get().await().takeIf { it.exists() }?.let(::mapPerson)
+
+    private fun mapPerson(doc: DocumentSnapshot): FriendProfile? {
+        val name = listOf("display_name", "name", "displayName", "username")
+            .firstNotNullOfOrNull { key ->
+                doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            ?: return null
+        val rawAvatar = listOf("avatar_url", "avatarUrl", "photoUrl", "photo_url")
+            .firstNotNullOfOrNull { key ->
+                doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .orEmpty()
+        val resolvedAvatar = if (
+            rawAvatar.isBlank() ||
+            (rawAvatar.contains("graph.facebook.com", ignoreCase = true) &&
+                !rawAvatar.contains("access_token=", ignoreCase = true))
+        ) {
+            profileAvatar
+        } else {
+            rawAvatar
+        }
+        return FriendProfile(
+            id = doc.id,
+            name = name,
+            avatarUrl = resolvedAvatar,
+            username = doc.getString("username") ?: doc.id,
+            followerCount = (doc.getLong("followerCount") ?: 0L).toInt(),
+            followingCount = (doc.getLong("followingCount") ?: 0L).toInt(),
+            totalViews = doc.getLong("totalViews") ?: 0L,
+            isPrivateListening = doc.getBoolean("isPrivateListening") ?: false,
+            currentSongId = doc.getString("currentSongId"),
+            currentSongTitle = doc.getString("currentSongTitle"),
+            currentSongArtist = doc.getString("currentSongArtist"),
+            currentSongCover = doc.getString("currentSongCover"),
+            recentReactionEmoji = doc.getString("recentReactionEmoji"),
+            listenedTrackCount = (doc.getLong("listenedTrackCount") ?: 0L).toInt()
+        )
     }
 
     suspend fun toggleFollow(targetUid: String): Result<Unit> = runCatching {

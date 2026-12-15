@@ -73,7 +73,8 @@ data class PlaybackUiSnapshot(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val dataSaverEnabled: Boolean = false,
     val errorMessage: String? = null,
-    val offlinePlaybackNotice: OfflinePlaybackNotice? = null
+    val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
+    val downloadPlaybackBlock: OfflinePlaybackNotice? = null
 ) {
     val effectiveStreamQuality: AudioQuality
         get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
@@ -132,6 +133,7 @@ class PlaybackController internal constructor(
     private var offlinePlaybackCheckJob: Job? = null
     private var activeTrackUsesLocalFile = false
     private var activeTrackUsesDeviceFile = false
+    private var preparedNextSource: Pair<String, PlaybackSource>? = null
 
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
@@ -380,13 +382,18 @@ class PlaybackController internal constructor(
         songs: List<Song>,
         index: Int,
         sourceTitle: String,
-        startPositionMs: Long = 0L
+        startPositionMs: Long = 0L,
+        resolvedAudioUrl: String
     ) {
         val activeSong = songs.getOrNull(index) ?: return
         val duration = activeSong.duration.coerceAtLeast(0L)
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         autoplayJob?.cancel()
+        offlinePlaybackCheckJob?.cancel()
+        preparedNextSource = null
+        activeTrackUsesLocalFile = isLocalPlayableUri(resolvedAudioUrl)
+        activeTrackUsesDeviceFile = activeTrackUsesLocalFile && isDeviceLocalSong(activeSong, resolvedAudioUrl)
         val requestId = ++trackRequestId
         _snapshot.update {
             it.copy(
@@ -396,6 +403,8 @@ class PlaybackController internal constructor(
                 userQueuedSongIds = emptySet(),
                 autoplaySongIds = emptySet(),
                 sourceTitle = sourceTitle,
+                downloadPlaybackBlock = null,
+                offlinePlaybackNotice = null,
                 isPlaying = true,
                 isBuffering = false,
                 currentPositionMs = startPositionMs.coerceAtLeast(0L),
@@ -405,6 +414,9 @@ class PlaybackController internal constructor(
             )
         }
         mediaBridge.ensureConnected()
+        if (activeTrackUsesLocalFile && !activeTrackUsesDeviceFile) {
+            startOfflinePlaybackChecks(activeSong, activeSong.resolveAudioUrl(_snapshot.value.actualCurrentQuality), requestId)
+        }
         schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
     }
 
@@ -425,7 +437,7 @@ class PlaybackController internal constructor(
             return
         }
         val url = song.resolveAudioUrl(current.actualCurrentQuality)
-        if (url.isBlank()) {
+        if (url.isBlank() && !activeTrackUsesLocalFile && current.downloadPlaybackBlock == null) {
             _snapshot.update {
                 it.copy(
                     isPlaying = false,
@@ -434,7 +446,7 @@ class PlaybackController internal constructor(
             }
             return
         }
-        if (current.errorMessage != null) {
+        if (current.errorMessage != null || current.downloadPlaybackBlock != null) {
             val idx = current.currentIndex.takeIf { it in current.queue.indices } ?: 0
             val activeQueue = current.queue.ifEmpty { listOf(song) }
             val startPos = previewLimitMsProvider?.invoke()?.let { limit ->
@@ -468,6 +480,22 @@ class PlaybackController internal constructor(
                 mediaBridge.play()
             }
         }
+    }
+
+    internal fun onDownloadedPlaybackBlocked(songId: String, notice: OfflinePlaybackNotice) {
+        val current = _snapshot.value
+        if (current.currentSong?.id != songId) return
+        activeTrackUsesLocalFile = true
+        activeTrackUsesDeviceFile = false
+        _snapshot.update {
+            it.copy(isPlaying = false, isBuffering = false, downloadPlaybackBlock = notice, offlinePlaybackNotice = notice)
+        }
+    }
+
+    internal fun clearDownloadPlaybackBlock(songId: String) {
+        val current = _snapshot.value
+        if (current.currentSong?.id != songId || current.downloadPlaybackBlock == null) return
+        _snapshot.update { it.copy(downloadPlaybackBlock = null, offlinePlaybackNotice = null) }
     }
 
     fun pause() {
@@ -652,8 +680,8 @@ class PlaybackController internal constructor(
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
             val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
             current.copy(
-                isPlaying = isPlaying,
-                isBuffering = isBuffering,
+                isPlaying = isPlaying && current.downloadPlaybackBlock == null,
+                isBuffering = isBuffering && current.downloadPlaybackBlock == null,
                 currentPositionMs = effectivePosition,
                 durationMs = effectiveDuration,
                 progress = computeProgress(effectivePosition, effectiveDuration)
@@ -704,6 +732,10 @@ class PlaybackController internal constructor(
         pendingSeekTargetMs = null
         val effectiveDur = if (durationMs > 0L) durationMs else nextSong.duration.coerceAtLeast(0L)
         val effectivePos = currentPositionMs.coerceAtLeast(0L)
+        val source = preparedNextSource?.takeIf { it.first == songId }?.second
+        activeTrackUsesLocalFile = source?.isLocal == true
+        activeTrackUsesDeviceFile = source?.isDeviceFile == true
+        offlinePlaybackCheckJob?.cancel()
         _snapshot.update {
             it.copy(
                 currentSong = nextSong,
@@ -713,8 +745,13 @@ class PlaybackController internal constructor(
                 currentPositionMs = effectivePos,
                 durationMs = effectiveDur,
                 progress = computeProgress(effectivePos, effectiveDur),
-                errorMessage = null
+                errorMessage = null,
+                downloadPlaybackBlock = null,
+                offlinePlaybackNotice = source?.notice
             )
+        }
+        if (activeTrackUsesLocalFile && !activeTrackUsesDeviceFile) {
+            startOfflinePlaybackChecks(nextSong, nextSong.resolveAudioUrl(_snapshot.value.actualCurrentQuality), trackRequestId)
         }
         refreshPreparedNextTrack()
     }
@@ -744,6 +781,7 @@ class PlaybackController internal constructor(
 
     private fun schedulePreloadNextTrack(requestId: Long, snapshot: PlaybackUiSnapshot) {
         preloadNextJob?.cancel()
+        preparedNextSource = null
         val nextIdx = resolveSequentialNextIndex(snapshot) ?: run {
             mediaBridge.clearPreparedNext()
             return
@@ -765,6 +803,7 @@ class PlaybackController internal constructor(
             if (source.blocked || source.url.isBlank() || (!source.isLocal && !isNetworkOnline())) {
                 mediaBridge.clearPreparedNext()
             } else {
+                preparedNextSource = nextSong.id to source
                 mediaBridge.prepareNext(nextSong, source.url)
             }
         }
@@ -1017,7 +1056,8 @@ class PlaybackController internal constructor(
                 durationMs = 0L,
                 progress = 0f,
                 errorMessage = null,
-                offlinePlaybackNotice = notice
+                offlinePlaybackNotice = notice,
+                downloadPlaybackBlock = null
             )
         }
     }
@@ -1068,6 +1108,7 @@ class PlaybackController internal constructor(
         offlinePlaybackCheckJob?.cancel()
         activeTrackUsesLocalFile = false
         activeTrackUsesDeviceFile = false
+        preparedNextSource = null
 
         _snapshot.update {
             it.copy(
@@ -1081,6 +1122,7 @@ class PlaybackController internal constructor(
                 durationMs = duration,
                 progress = computeProgress(startPositionMs, duration),
                 errorMessage = null,
+                downloadPlaybackBlock = null,
                 offlinePlaybackNotice = null
             )
         }
@@ -1096,7 +1138,8 @@ class PlaybackController internal constructor(
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        offlinePlaybackNotice = source.notice
+                        offlinePlaybackNotice = source.notice,
+                        downloadPlaybackBlock = source.notice
                     )
                 }
                 return@launch
@@ -1186,10 +1229,13 @@ class PlaybackController internal constructor(
         offlinePlaybackCheckJob = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(ntu.ntth.grandsoniq.core.auth.LAST_SEEN_UPDATE_INTERVAL_MILLIS)
+                val beforeCheck = _snapshot.value
+                if (requestId != trackRequestId || beforeCheck.currentSong?.id != song.id) return@launch
+                if (!beforeCheck.isPlaying) continue
+                val access = offlinePlaybackAccessChecker(System.currentTimeMillis()) ?: continue
                 val current = _snapshot.value
                 if (requestId != trackRequestId || current.currentSong?.id != song.id) return@launch
                 if (!current.isPlaying) continue
-                val access = offlinePlaybackAccessChecker(System.currentTimeMillis()) ?: continue
                 val route = chooseOfflinePlaybackRoute(access.result, access.isOnline)
                 if (route == OfflinePlaybackRoute.LOCAL_FILE) continue
 
@@ -1204,9 +1250,13 @@ class PlaybackController internal constructor(
                 } else {
                     offlinePlaybackCheckJob = null
                     mediaBridge.stop()
-                    activeTrackUsesLocalFile = false
-                    _snapshot.update {
-                        it.copy(isPlaying = false, isBuffering = false, offlinePlaybackNotice = notice)
+                    if (route == OfflinePlaybackRoute.BLOCK) {
+                        onDownloadedPlaybackBlocked(song.id, notice ?: OfflinePlaybackNotice.REAUTHENTICATE)
+                    } else {
+                        activeTrackUsesLocalFile = false
+                        _snapshot.update {
+                            it.copy(isPlaying = false, isBuffering = false, offlinePlaybackNotice = notice)
+                        }
                     }
                 }
                 return@launch
@@ -1259,11 +1309,14 @@ class PlaybackController internal constructor(
             return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
         }
 
-        internal fun isDeviceLocalSong(song: Song, fallbackUrl: String = song.audioUrl): Boolean {
-            if (song.id.startsWith("local_")) return true
-            val lower = fallbackUrl.trim().lowercase()
-            return lower.startsWith("content:")
-        }
+        internal fun isDeviceLocalSong(song: Song, fallbackUrl: String = song.audioUrl): Boolean =
+            isDeviceLocalSource(song.id, fallbackUrl)
+
+        internal fun isPremiumDownloadSource(songId: String, uri: String): Boolean =
+            isLocalPlayableUri(uri) && !isDeviceLocalSource(songId, uri)
+
+        private fun isDeviceLocalSource(songId: String, uri: String): Boolean =
+            songId.startsWith("local_") || uri.trim().startsWith("content:", ignoreCase = true)
 
         internal fun isLocalPlayableUri(uri: String): Boolean {
             val trimmed = uri.trim()

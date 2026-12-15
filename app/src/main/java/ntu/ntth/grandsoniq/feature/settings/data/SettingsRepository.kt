@@ -4,6 +4,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.withTimeout
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +41,13 @@ import ntu.ntth.grandsoniq.core.network.toUserSettingsSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class ProfilePrivacySnapshot(val privacy: ProfilePrivacy?, val confirmed: Boolean)
+
 interface SettingsRepository {
+    fun observeOwnPrivacy(uid: String): Flow<ProfilePrivacySnapshot>
+    suspend fun loadPrivacy(uid: String): ProfilePrivacy
+    suspend fun setPrivacy(uid: String, field: ProfilePrivacySection, value: Boolean)
+
     val language: StateFlow<AppLanguage>
     val audioQuality: Flow<AudioQuality>
     val downloadAudioQuality: Flow<AudioQuality>
@@ -77,7 +90,8 @@ class SettingsRepositoryImpl @Inject constructor(
     private val playbackCacheDao: PlaybackCacheDao,
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val networkMonitor: NetworkMonitor
 ) : SettingsRepository {
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -86,6 +100,47 @@ class SettingsRepositoryImpl @Inject constructor(
     private var syncedUid: String? = null
 
     override val language: StateFlow<AppLanguage> = appLocaleManager.currentLanguage
+
+    override fun observeOwnPrivacy(uid: String): Flow<ProfilePrivacySnapshot> = callbackFlow {
+        val listener = firestore.collection(Collections.USER_SETTINGS).document(uid)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                } else if (snapshot != null && !snapshot.metadata.hasPendingWrites()) {
+                    val confirmed = !snapshot.metadata.isFromCache
+                    val privacy = if (confirmed || snapshot.exists()) ProfilePrivacy.from(snapshot.data) else null
+                    trySend(ProfilePrivacySnapshot(privacy, confirmed))
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
+    override suspend fun loadPrivacy(uid: String): ProfilePrivacy = withTimeout(10_000) {
+        val snapshot = firestore.collection(Collections.USER_SETTINGS).document(uid).get(Source.SERVER).await()
+        check(!snapshot.metadata.hasPendingWrites())
+        ProfilePrivacy.from(snapshot.data)
+    }
+
+    override suspend fun setPrivacy(uid: String, field: ProfilePrivacySection, value: Boolean) {
+        check(firebaseAuth.currentUser?.uid == uid && networkMonitor.currentStatus().isOnline)
+        val document = firestore.collection(Collections.USER_SETTINGS).document(uid)
+        // A transaction keeps this write out of Firestore's persistent offline write queue.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        withTimeout(10_000) {
+            firestore.runTransaction { transaction ->
+                check(firebaseAuth.currentUser?.uid == uid && networkMonitor.currentStatus().isOnline && System.nanoTime() < deadline)
+                // Bind the merge to the document version so an older, timed-out write can't overtake a newer one.
+                transaction.get(document)
+                check(firebaseAuth.currentUser?.uid == uid && System.nanoTime() < deadline)
+                transaction.set(
+                    document,
+                    mapOf(field.field to value, UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()),
+                    SetOptions.merge()
+                )
+                Unit
+            }.await()
+        }
+    }
 
     override suspend fun initializeLanguage(): AppLanguage =
         appLocaleManager.initializeFromStorage()

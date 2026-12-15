@@ -30,7 +30,8 @@ enum class OfflinePlaybackNotice {
 data class OfflinePlaybackAccess(
     val result: OfflinePlaybackResult,
     val isOnline: Boolean,
-    val serverVerified: Boolean
+    val serverVerified: Boolean,
+    val validUntilMillis: Long? = null
 )
 
 fun chooseOfflinePlaybackRoute(
@@ -58,6 +59,9 @@ fun offlinePlaybackNotice(access: OfflinePlaybackAccess): OfflinePlaybackNotice?
 internal const val GRACE_PERIOD_MILLIS = 7L * 24 * 60 * 60 * 1000
 internal const val CLOCK_TOLERANCE_MILLIS = 5L * 60 * 1000
 internal const val LAST_SEEN_UPDATE_INTERVAL_MILLIS = 90L * 1000
+
+internal fun PremiumCache.offlinePlaybackDeadline(): Long =
+    minOf(premiumUntil, lastVerifiedAt + GRACE_PERIOD_MILLIS + 1L)
 
 fun checkOfflinePlayback(
     now: Long,

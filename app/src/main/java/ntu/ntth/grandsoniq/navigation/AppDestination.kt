@@ -28,6 +28,15 @@ sealed class AppDestination(val route: String) {
     data object Lyrics : AppDestination("lyrics")
     data object Auth : AppDestination("auth")
     data object Profile : AppDestination("profile")
+
+    data object UserProfile : AppDestination("user-profile/{uid}") {
+        fun createRoute(uid: String): String = "user-profile/${Uri.encode(uid)}"
+    }
+
+    data object FollowLists : AppDestination("follow-lists/{uid}/{followers}?name={name}") {
+        fun createRoute(uid: String, name: String, followers: Boolean): String =
+            "follow-lists/${Uri.encode(uid)}/$followers?name=${Uri.encode(name)}"
+    }
     data object Settings : AppDestination("settings")
     data object PersonalData : AppDestination("personal_data")
     data object Offline : AppDestination("offline")

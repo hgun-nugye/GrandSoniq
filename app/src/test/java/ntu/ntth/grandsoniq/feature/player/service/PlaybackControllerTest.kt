@@ -483,6 +483,97 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `blocked active download stays visible and cannot resume after expiry`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        var result: OfflinePlaybackResult = OfflinePlaybackResult.Allowed
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            isNetworkOnline = { false },
+            offlinePlaybackAccessChecker = {
+                OfflinePlaybackAccess(result, isOnline = false, serverVerified = false)
+            }
+        )
+        val download = song("saved-1", url = "file:///offline/saved-1.mp3")
+        val notice = ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED
+        controller.playSong(download)
+
+        result = OfflinePlaybackResult.PremiumExpired
+        controller.onDownloadedPlaybackBlocked(download.id, notice)
+        assertEquals(download.id, controller.snapshot.value.currentSong?.id)
+        assertEquals(notice, controller.snapshot.value.downloadPlaybackBlock)
+        bridge.listener?.onPlaybackStateChanged(true, false, 10_000L, 200_000L)
+        assertFalse(controller.snapshot.value.isPlaying)
+
+        controller.togglePlayPause()
+
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertEquals(1, bridge.loadedTracks.size)
+        assertEquals(0, bridge.playCalls)
+        assertEquals(notice, controller.snapshot.value.downloadPlaybackBlock)
+        scope.cancel()
+    }
+
+    @Test
+    fun `resume after automatic transition checks rights for the new downloaded source`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        var online = true
+        var result: OfflinePlaybackResult = OfflinePlaybackResult.Allowed
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            isNetworkOnline = { online },
+            offlinePlaybackAccessChecker = {
+                OfflinePlaybackAccess(result, isOnline = online, serverVerified = false)
+            }
+        )
+        val streamed = song("streamed")
+        val downloaded = song("downloaded", url = "file:///offline/downloaded.mp3")
+        controller.playSong(streamed, listOf(streamed, downloaded))
+        bridge.listener?.onAutoTransitionToPreparedNext(downloaded.id, 0L, 200_000L)
+        assertEquals(downloaded.id, controller.snapshot.value.currentSong?.id)
+        controller.pause()
+
+        online = false
+        result = OfflinePlaybackResult.PremiumExpired
+        controller.togglePlayPause()
+
+        assertEquals(0, bridge.playCalls)
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertEquals(
+            ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED,
+            controller.snapshot.value.downloadPlaybackBlock
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun `expired download signal cannot stop a different current song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, _, _) = newController(scope = scope)
+        controller.playSong(song("playing"))
+        controller.onDownloadedPlaybackBlocked(
+            "previous",
+            ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED
+        )
+        assertTrue(controller.snapshot.value.isPlaying)
+        assertNull(controller.snapshot.value.downloadPlaybackBlock)
+        scope.cancel()
+    }
+
+    @Test
+    fun `only GrandSoniq downloads require the MediaSession offline gate`() {
+        assertTrue(PlaybackController.isPremiumDownloadSource("download", "file:///offline/song.mp3"))
+        assertFalse(PlaybackController.isPremiumDownloadSource("download", "https://cdn/song.mp3"))
+        assertFalse(PlaybackController.isPremiumDownloadSource("local_42", "file:///music/song.mp3"))
+        assertFalse(PlaybackController.isPremiumDownloadSource("media-42", "content://media/external/audio/media/42"))
+    }
+
+    @Test
     fun `device local songs play freely for guest and free users both online and offline without preview limit`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val bridge = FakeMediaPlaybackBridge()

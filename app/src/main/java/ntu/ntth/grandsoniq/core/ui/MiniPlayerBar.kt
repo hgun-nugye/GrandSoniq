@@ -107,6 +107,7 @@ fun MiniPlayerBar(
     onDismiss: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    isDownloadLocked: Boolean = false,
 ) {
     val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
     val playerColor = remember(cover) {
@@ -398,14 +399,13 @@ fun MiniPlayerBar(
                         }
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.size(38.dp)
-                    ) {
+                IconButton(onClick = onTogglePlayPause) {
+                    if (isDownloadLocked) {
+                        SongPlaybackStatusIcon(
+                            availability = SongPlaybackAvailability.PERMISSION_LOCKED,
+                            tint = Color.White
+                        )
+                    } else if (isPlaying) {
                         Icon(
                             imageVector = if (isFavorite) {
                                 GrandSoniqIcons.FavoriteFilled

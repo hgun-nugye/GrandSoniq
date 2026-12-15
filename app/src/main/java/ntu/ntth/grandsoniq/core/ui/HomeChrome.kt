@@ -90,7 +90,11 @@ internal fun Modifier.homeEdgeTint(top: Boolean): Modifier = drawWithCache {
 }
 
 @Composable
-internal fun Modifier.homeScrollBlur(blurTop: Boolean = true): Modifier {
+internal fun Modifier.homeScrollBlur(
+    blurTop: Boolean = true,
+    blurBottom: Boolean = true,
+    topFade: Dp = HomeDesign.HeaderFade
+): Modifier {
     if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.S) || LocalInspectionMode.current) return this
     val source = rememberGraphicsLayer()
     val blurred = rememberGraphicsLayer()
@@ -100,7 +104,7 @@ internal fun Modifier.homeScrollBlur(blurTop: Boolean = true): Modifier {
     return drawWithCache {
         val width = size.width.roundToInt()
         val height = size.height.roundToInt()
-        val top = HomeDesign.HeaderFade.roundToPx().coerceAtMost(height / 2)
+        val top = topFade.roundToPx().coerceAtMost(height / 2)
         val bottom = HomeDesign.DockFade.roundToPx().coerceAtMost(height / 2)
         val blurRadius = 14.dp.toPx()
         val effect = BlurEffect(blurRadius, blurRadius, TileMode.Decal)
@@ -112,7 +116,7 @@ internal fun Modifier.homeScrollBlur(blurTop: Boolean = true): Modifier {
             } else {
                 source.record { this@onDrawWithContent.drawContent() }
                 drawLayer(source)
-                for (index in (if (blurTop) 0 else 1)..1) {
+                for (index in (if (blurTop) 0 else 1)..(if (blurBottom) 1 else 0)) {
                     val isTop = index == 0
                     val bandHeight = if (isTop) top else bottom
                     val start = if (isTop) 0f else (height - bandHeight).toFloat()

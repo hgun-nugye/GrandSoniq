@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +50,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -79,9 +83,13 @@ import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.homeEdgeTint
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiEvent
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileSheet
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.library.ui.CreatePlaylistDialog
@@ -94,6 +102,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import java.text.NumberFormat
 import java.util.Locale
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -107,10 +116,8 @@ fun ProfileRoute(
     onBack: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenAuth: () -> Unit,
-    onOpenPersonalData: () -> Unit = {},
     onOpenMusicDna: () -> Unit = {},
+    onOpenFollowList: (User, Boolean) -> Unit = { _, _ -> },
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -150,15 +157,24 @@ fun ProfileRoute(
         ProfileScreenContent(
             state = state,
             onBack = onBack,
-            onEditProfileClick = { viewModel.setEditDialogVisible(true) },
-            onSettingsClick = onOpenSettings,
+            onEditProfileClick = { viewModel.setProfileSheet(ProfileSheet.EDIT) },
+            onSettingsClick = { viewModel.setProfileSheet(ProfileSheet.PRIVACY) },
             onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
             onPlaylistClick = onOpenPlaylist,
             onSelectRecentTab = viewModel::selectRecentTab,
             onToggleShowAllRecent = viewModel::toggleShowAllRecent,
             onArtistClick = onOpenArtist,
             onPlayRecentSong = viewModel::playRecentSong,
-            onOpenMusicDna = onOpenMusicDna
+            onOpenMusicDna = onOpenMusicDna,
+            onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
+            onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
+            modifier = Modifier.homeScrollBlur(blurTop = false),
+            contentBottomPadding = HomeDesign.DockContentPadding
+        )
+
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .height(HomeDesign.DockFade).homeEdgeTint(top = false)
         )
 
         GrandSoniqSnackbarHost(
@@ -166,21 +182,7 @@ fun ProfileRoute(
             showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
-        )
-    }
-
-    if (state.showEditDialog) {
-        EditProfileDialog(
-            initialName = state.user?.displayName.orEmpty(),
-            isSaving = state.isSaving,
-            onDismiss = { viewModel.setEditDialogVisible(false) },
-            onSave = viewModel::updateDisplayName,
-            onSwitchAccount = {
-                viewModel.setEditDialogVisible(false)
-                onOpenAuth()
-            },
-            onSignOut = viewModel::signOut
+                .padding(bottom = HomeDesign.DockContentPadding)
         )
     }
 
@@ -206,14 +208,19 @@ internal fun ProfileScreenContent(
     onArtistClick: (String) -> Unit,
     onPlayRecentSong: (Song) -> Unit,
     onOpenMusicDna: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentBottomPadding: Dp = 28.dp,
+    onOpenFollowers: () -> Unit = {},
+    onOpenFollowing: () -> Unit = {}
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
     var followerCount by remember { mutableIntStateOf(0) }
     var followingUserCount by remember { mutableIntStateOf(user?.followingUserIds?.size ?: 0) }
-    val targetUid = user?.uid?.takeIf { it.isNotBlank() } ?: FirebaseAuth.getInstance().currentUser?.uid
+    val targetUid = if (LocalInspectionMode.current) null else {
+        user?.uid?.takeIf { it.isNotBlank() } ?: FirebaseAuth.getInstance().currentUser?.uid
+    }
     DisposableEffect(targetUid) {
         if (targetUid.isNullOrBlank()) {
             onDispose {}
@@ -239,16 +246,7 @@ internal fun ProfileScreenContent(
     }
     val totalFollowingCount = (user?.followingArtistIds?.size ?: 0) + followingUserCount
 
-    val visibleArtists = if (state.showAllRecent) {
-        state.recentArtists
-    } else {
-        state.recentArtists.take(3)
-    }
-    val visibleSongs = if (state.showAllRecent) {
-        state.recentSongs
-    } else {
-        state.recentSongs.take(3)
-    }
+
 
     LazyColumn(
         modifier = modifier
@@ -261,12 +259,18 @@ internal fun ProfileScreenContent(
                     )
                 )
             },
-        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(
+            start = HomeDesign.Gutter,
+            top = HomeDesign.ProfileBackTop,
+            end = HomeDesign.Gutter,
+            bottom = contentBottomPadding
+        )
     ) {
         item {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.padding(start = 0.dp)
+                modifier = Modifier.offset(x = HomeDesign.ProfileBackStart - HomeDesign.Gutter)
+                    .size(HomeDesign.ProfileBackTarget)
             ) {
                 Icon(
                     imageVector = GrandSoniqIcons.Back,
@@ -312,8 +316,12 @@ internal fun ProfileScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        ProfileFollowCount(count = followerCount.toLong(), label = stringResource(R.string.profile_followers_label))
-                        ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
+                        Box(Modifier.clickable(onClick = onOpenFollowers)) {
+                            ProfileFollowCount(count = followerCount.toLong(), label = stringResource(R.string.profile_followers_label))
+                        }
+                        Box(Modifier.clickable(onClick = onOpenFollowing)) {
+                            ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
+                        }
                     }
                 }
             }
@@ -356,7 +364,7 @@ internal fun ProfileScreenContent(
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = GrandSoniqIcons.Settings,
-                        contentDescription = stringResource(R.string.settings_title),
+                        contentDescription = stringResource(R.string.profile_privacy_title),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
                     )
@@ -364,245 +372,269 @@ internal fun ProfileScreenContent(
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.profile_playlists_title),
-                    modifier = Modifier.semantics { heading() },
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                IconButton(onClick = onCreatePlaylistClick) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.Add,
-                        contentDescription = stringResource(R.string.profile_add_playlist_desc),
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-
-        if (state.isLoading && state.myPlaylists.isEmpty()) {
+        if (state.visibility.playlists) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(28.dp))
-                }
-            }
-        } else if (state.myPlaylists.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp, horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.profile_no_playlists_title),
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = stringResource(R.string.profile_no_playlists_subtitle),
-                        color = GrandSoniqTextMuted,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = onCreatePlaylistClick,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, ProfileOutlineColor),
-                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.profile_add_playlist_desc),
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        } else {
-            items(state.myPlaylists, key = { "pl_${it.id}" }) { playlist ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onPlaylistClick(playlist.id) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(top = 24.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GrandSoniqArtwork(
-                        url = playlist.coverUrl,
-                        modifier = Modifier.size(56.dp),
-                        shape = RoundedCornerShape(6.dp),
-                        fallbackIcon = GrandSoniqIcons.QueueMusic,
-                        iconSizeFraction = 0.44f
+                    Text(
+                        text = stringResource(R.string.profile_playlists_title),
+                        modifier = Modifier.semantics { heading() },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
                     )
+                    IconButton(onClick = onCreatePlaylistClick) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Add,
+                            contentDescription = stringResource(R.string.profile_add_playlist_desc),
+                            tint = GrandSoniqAccent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            if (state.isLoading && state.myPlaylists.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(28.dp))
+                    }
+                }
+            } else if (state.myPlaylists.isEmpty()) {
+                item {
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp, horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = playlist.name,
+                            text = stringResource(R.string.profile_no_playlists_title),
                             color = GrandSoniqTextPrimary,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val visibilityText = stringResource(
-                            if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                         Text(
-                            text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
+                            text = stringResource(R.string.profile_no_playlists_subtitle),
                             color = GrandSoniqTextMuted,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = onCreatePlaylistClick,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, ProfileOutlineColor),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.profile_add_playlist_desc),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(state.myPlaylists, key = { "pl_${it.id}" }) { playlist ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onPlaylistClick(playlist.id) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        GrandSoniqArtwork(
+                            url = playlist.coverUrl,
+                            modifier = Modifier.size(56.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            fallbackIcon = GrandSoniqIcons.QueueMusic,
+                            iconSizeFraction = 0.44f
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = playlist.name,
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val visibilityText = stringResource(
+                                if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                            )
+                            Text(
+                                text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 26.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (state.selectedRecentTab == ProfileRecentTab.ARTISTS) {
-                        stringResource(R.string.profile_recent_artists_title)
-                    } else {
-                        stringResource(R.string.profile_recent_songs_title)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
+    }
+}
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RecentModeChip(
-                        label = stringResource(R.string.profile_tab_artists),
-                        selected = state.selectedRecentTab == ProfileRecentTab.ARTISTS,
-                        onClick = { onSelectRecentTab(ProfileRecentTab.ARTISTS) }
-                    )
-                    RecentModeChip(
-                        label = stringResource(R.string.profile_tab_songs),
-                        selected = state.selectedRecentTab == ProfileRecentTab.SONGS,
-                        onClick = { onSelectRecentTab(ProfileRecentTab.SONGS) }
-                    )
-                }
-            }
-        }
+internal fun LazyListScope.profileRecentSection(
+    state: ProfileUiState,
+    onSelectRecentTab: (ProfileRecentTab) -> Unit,
+    onToggleShowAllRecent: () -> Unit,
+    onArtistClick: (String) -> Unit,
+    onPlayRecentSong: (Song) -> Unit
+) {
+    if (!state.visibility.recent) return
+    val visibleArtists = if (state.showAllRecent) {
+        state.recentArtists
+    } else {
+        state.recentArtists.take(3)
+    }
+    val visibleSongs = if (state.showAllRecent) {
+        state.recentSongs
+    } else {
+        state.recentSongs.take(3)
+    }
 
-        when (state.selectedRecentTab) {
-            ProfileRecentTab.ARTISTS -> {
-                if (state.recentArtists.isEmpty() && !state.isLoading) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.profile_recent_artists_empty),
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp
-                        )
-                    }
+    item {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 26.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (state.selectedRecentTab == ProfileRecentTab.ARTISTS) {
+                    stringResource(R.string.profile_recent_artists_title)
                 } else {
-                    items(visibleArtists, key = { "artist_${it.id}" }) { artist ->
-                        RecentArtistRow(
-                            artist = artist,
-                            onClick = { onArtistClick(artist.id) }
-                        )
-                    }
-                    if (state.recentArtists.size > 3) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 14.dp),
-                                contentAlignment = Alignment.Center
+                    stringResource(R.string.profile_recent_songs_title)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+                color = GrandSoniqTextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (state.visibility.recentArtists && state.visibility.recentSongs) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RecentModeChip(
+                    label = stringResource(R.string.profile_tab_artists),
+                    selected = state.selectedRecentTab == ProfileRecentTab.ARTISTS,
+                    onClick = { onSelectRecentTab(ProfileRecentTab.ARTISTS) }
+                )
+                RecentModeChip(
+                    label = stringResource(R.string.profile_tab_songs),
+                    selected = state.selectedRecentTab == ProfileRecentTab.SONGS,
+                    onClick = { onSelectRecentTab(ProfileRecentTab.SONGS) }
+                )
+            }
+        }
+    }
+
+    when (state.selectedRecentTab) {
+        ProfileRecentTab.ARTISTS -> {
+            if (state.recentArtists.isEmpty() && !state.isLoading) {
+                item {
+                    Text(
+                        text = stringResource(R.string.profile_recent_artists_empty),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                items(visibleArtists, key = { "artist_${it.id}" }) { artist ->
+                    RecentArtistRow(
+                        artist = artist,
+                        onClick = { onArtistClick(artist.id) }
+                    )
+                }
+                if (state.recentArtists.size > 3) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = onToggleShowAllRecent,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, ProfileOutlineColor),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = onToggleShowAllRecent,
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, ProfileOutlineColor),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_artists),
-                                        color = GrandSoniqTextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_artists),
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
                 }
             }
+        }
 
-            ProfileRecentTab.SONGS -> {
-                if (state.recentSongs.isEmpty() && !state.isLoading) {
+        ProfileRecentTab.SONGS -> {
+            if (state.recentSongs.isEmpty() && !state.isLoading) {
+                item {
+                    Text(
+                        text = stringResource(R.string.profile_recent_songs_empty),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                items(visibleSongs, key = { "song_${it.id}" }) { song ->
+                    RecentSongRow(
+                        song = song,
+                        onClick = { onPlayRecentSong(song) }
+                    )
+                }
+                if (state.recentSongs.size > 3) {
                     item {
-                        Text(
-                            text = stringResource(R.string.profile_recent_songs_empty),
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp
-                        )
-                    }
-                } else {
-                    items(visibleSongs, key = { "song_${it.id}" }) { song ->
-                        RecentSongRow(
-                            song = song,
-                            onClick = { onPlayRecentSong(song) }
-                        )
-                    }
-                    if (state.recentSongs.size > 3) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 14.dp),
-                                contentAlignment = Alignment.Center
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = onToggleShowAllRecent,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, ProfileOutlineColor),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = onToggleShowAllRecent,
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, ProfileOutlineColor),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_songs),
-                                        color = GrandSoniqTextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(if (state.showAllRecent) R.string.profile_collapse else R.string.profile_see_all_songs),
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -832,6 +864,7 @@ private fun formatCount(locale: Locale, count: Long): String =
 private fun ProfileScreenPreview() {
     val sampleState = ProfileUiState(
         isLoading = false,
+        privacy = ProfilePrivacy(),
         user = User(
             uid = "u1",
             displayName = "Thanh Hương",

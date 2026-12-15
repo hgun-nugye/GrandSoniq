@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.social.data
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,9 @@ internal class SocialCollabRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
+
+    /** Uid của người dùng hiện tại, để UI nhận biết "Bạn" trong phòng. */
+    val myUid: String? get() = currentUid
 
     // ==================== 1. BLEND (2 NGƯỜI, CẬP NHẬT HẰNG NGÀY) ====================
 
@@ -85,6 +89,12 @@ internal class SocialCollabRepository(
         )
     }
 
+    /** Số bài đã nghe hợp lệ của mình, dùng để hiển thị trạng thái dữ liệu khi chưa tạo được Blend. */
+    suspend fun getMyListenedTrackCount(): Result<Int> = runCatching {
+        val myUid = currentUid ?: return@runCatching 0
+        (db.collection("users").document(myUid).get().await().getLong("listenedTrackCount") ?: 0L).toInt()
+    }
+
     // ==================== 2. LIVE JAM (4-6 NGƯỜI, ĐỒNG BỘ LỆCH 1-2S) ====================
 
     suspend fun createLiveJamRoom(
@@ -134,6 +144,9 @@ internal class SocialCollabRepository(
         val roomRef = db.collection("listeningRooms").document(roomId)
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
+            if (!snap.exists()) {
+                throw IllegalStateException("Không tìm thấy phòng Live Jam này.")
+            }
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             val max = (snap.getLong("maxMembers") ?: 6L).toInt()
             if (myUid !in members) {
@@ -144,9 +157,60 @@ internal class SocialCollabRepository(
                         fallbackMessage = "Phòng Live Jam đã đạt tối đa $max người."
                     )
                 }
-                tx.update(roomRef, "memberIds", members + myUid)
+                tx.update(
+                    roomRef,
+                    "memberIds", members + myUid,
+                    "updatedAtMs", System.currentTimeMillis()
+                )
             }
+            null
         }.await()
+        Unit
+    }
+
+    /** Tìm ngẫu nhiên một phòng còn chỗ trống (chưa có mình, còn mới). Trả về null nếu không có. */
+    suspend fun findRandomOpenLiveJamRoomId(): Result<String?> = runCatching {
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
+        val since = System.currentTimeMillis() - LIVE_JAM_STALE_MS
+        val snaps = db.collection("listeningRooms")
+            .whereGreaterThan("updatedAtMs", since)
+            .orderBy("updatedAtMs", Query.Direction.DESCENDING)
+            .limit(30)
+            .get()
+            .await()
+        snaps.documents.filter { doc ->
+            val members = (doc.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val max = (doc.getLong("maxMembers") ?: 6L).toInt()
+            myUid !in members && members.size < max
+        }.randomOrNull()?.id
+    }
+
+    /** Rời phòng: xóa mình khỏi danh sách, chuyển chủ phòng nếu cần, xóa phòng nếu không còn ai. */
+    suspend fun leaveLiveJamRoom(roomId: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: return@runCatching
+        val roomRef = db.collection("listeningRooms").document(roomId)
+        db.runTransaction { tx ->
+            val snap = tx.get(roomRef)
+            if (!snap.exists()) return@runTransaction null
+            val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+            if (myUid !in members) return@runTransaction null
+            val remaining = members - myUid
+            if (remaining.isEmpty()) {
+                tx.delete(roomRef)
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "memberIds" to remaining,
+                    "updatedAtMs" to System.currentTimeMillis()
+                )
+                if (snap.getString("hostId") == myUid) updates["hostId"] = remaining.first()
+                tx.update(roomRef, updates)
+            }
+            null
+        }.await()
+        Unit
     }
 
     suspend fun syncLiveJamPlayback(
@@ -184,7 +248,10 @@ internal class SocialCollabRepository(
 
     fun observeLiveJamRoom(roomId: String): Flow<LiveJamRoom?> = callbackFlow {
         val reg = db.collection("listeningRooms").document(roomId)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    android.util.Log.e("SocialCollabRepo", "Observe live jam room failed", error)
+                }
                 if (snap == null || !snap.exists()) {
                     trySend(null)
                     return@addSnapshotListener
@@ -256,3 +323,5 @@ internal class SocialCollabRepository(
         ref.update("songIds", FieldValue.arrayUnion(songId)).await()
     }
 }
+
+private const val LIVE_JAM_STALE_MS = 6 * 60 * 60 * 1000L

@@ -37,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import ntu.ntth.grandsoniq.MainActivity
@@ -45,8 +46,12 @@ import ntu.ntth.grandsoniq.core.audio.CrossfadeCurve
 import ntu.ntth.grandsoniq.core.audio.ReplayGainCalculator
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
@@ -90,6 +95,12 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var notificationManager: GrandSoniqNotificationManager
 
+    @Inject
+    lateinit var billingRepository: BillingRepository
+
+    @Inject
+    lateinit var networkMonitor: NetworkMonitor
+
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -97,6 +108,7 @@ class PlaybackService : MediaLibraryService() {
     private var activePlayer: ExoPlayer? = null
     private var standbyPlayer: ExoPlayer? = null
     private var crossfadeJob: Job? = null
+    private var downloadExpiryJob: Job? = null
 
     private val activePlayerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -105,6 +117,19 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMetadata(metadata: Metadata) {
             audioEngineHost.onTrackMetadata(metadata)
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player === activePlayer && events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED,
+                    Player.EVENT_IS_PLAYING_CHANGED
+                )
+            ) {
+                refreshDownloadPlaybackGuard()
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -289,6 +314,13 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        mainScope.launch {
+            combine(
+                networkMonitor.status.map { it.isOnline }.distinctUntilChanged(),
+                billingRepository.offlinePlaybackAccess,
+                playbackController.snapshot.map { it.currentSong?.id }.distinctUntilChanged()
+            ) { _, _, _ -> }.collect { refreshDownloadPlaybackGuard() }
+        }
         serviceScope.launch {
             playbackController.snapshot.map { it.offlinePlaybackNotice }.distinctUntilChanged().collect { notice ->
                 notice ?: return@collect
@@ -400,8 +432,14 @@ class PlaybackService : MediaLibraryService() {
             override fun play() {
                 if (wrappedPlayer.mediaItemCount == 0 && playbackController.snapshot.value.currentSong == null) {
                     restoreAndPlayCachedSong()
-                } else {
+                } else if (allowPlayback(targetPlayer)) {
                     super.play()
+                }
+            }
+
+            override fun setPlayWhenReady(playWhenReady: Boolean) {
+                if (!playWhenReady || allowPlayback(targetPlayer)) {
+                    super.setPlayWhenReady(playWhenReady)
                 }
             }
 
@@ -444,10 +482,70 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+    private fun MediaItem.requiresOfflinePremium(): Boolean =
+        localConfiguration?.uri?.toString()?.let { PlaybackController.isPremiumDownloadSource(mediaId, it) } == true
+
+    private fun allowPlayback(player: ExoPlayer): Boolean {
+        val item = player.currentMediaItem ?: return true
+        if (!item.requiresOfflinePremium()) return true
+        val access = billingRepository.currentOfflinePlaybackAccess()
+        if (access.isOnline || access.result == OfflinePlaybackResult.Allowed) return true
+        blockDownloadedPlayback(player, item, offlinePlaybackNotice(access) ?: OfflinePlaybackNotice.REAUTHENTICATE)
+        return false
+    }
+
+    private fun blockDownloadedPlayback(player: ExoPlayer, item: MediaItem, notice: OfflinePlaybackNotice) {
+        if (player !== activePlayer) return
+        if (player.playWhenReady || crossfadeJob?.isActive == true) {
+            cancelCrossfadeSequence()
+            player.pause()
+        }
+        playbackController.onDownloadedPlaybackBlocked(item.mediaId, notice)
+    }
+
+    private fun refreshDownloadPlaybackGuard() {
+        downloadExpiryJob?.cancel()
+        downloadExpiryJob = null
+        val player = activePlayer ?: return
+        val currentItem = player.currentMediaItem
+        val incoming = standbyPlayer?.takeIf { it !== player && it.playWhenReady }?.currentMediaItem
+        val firstUpcomingIndex = if (currentItem == null) 0 else player.currentMediaItemIndex + 1
+        val upcomingDownloads = (firstUpcomingIndex until player.mediaItemCount).filter {
+            player.getMediaItemAt(it).requiresOfflinePremium()
+        }
+        val access = billingRepository.currentOfflinePlaybackAccess()
+        if (access.isOnline || access.result == OfflinePlaybackResult.Allowed) {
+            currentItem?.let { playbackController.clearDownloadPlaybackBlock(it.mediaId) }
+        } else {
+            val notice = offlinePlaybackNotice(access) ?: OfflinePlaybackNotice.REAUTHENTICATE
+            if (incoming?.requiresOfflinePremium() == true) cancelCrossfadeSequence()
+            if (currentItem?.requiresOfflinePremium() == true) blockDownloadedPlayback(player, currentItem, notice)
+            // Gapless transitions run in ExoPlayer and may occur without a MediaSession Play command.
+            upcomingDownloads.asReversed().forEach { player.removeMediaItem(it) }
+            return
+        }
+
+        if (currentItem?.requiresOfflinePremium() != true &&
+            incoming?.requiresOfflinePremium() != true && upcomingDownloads.isEmpty()
+        ) return
+        val deadline = access.validUntilMillis ?: return
+        downloadExpiryJob = mainScope.launch {
+            delay((deadline - System.currentTimeMillis()).coerceAtLeast(1L))
+            refreshDownloadPlaybackGuard()
+        }
+    }
+
     private fun startCrossfadeSequence(prepared: PreparedCrossfadeTrack) {
         val outgoing = activePlayer ?: return
         val crossfadeSec = audioEngineHost.crossfadeController.config.value.crossfadeSeconds
         if (crossfadeSec <= 0 || !outgoing.isPlaying) return
+        if (PlaybackController.isPremiumDownloadSource(prepared.song.id, prepared.audioUrl)) {
+            val access = billingRepository.currentOfflinePlaybackAccess()
+            if (!access.isOnline && access.result != OfflinePlaybackResult.Allowed) {
+                audioEngineHost.clearPreparedNext()
+                return
+            }
+        }
 
         crossfadeJob?.cancel()
         audioEngineHost.crossfadeController.setCrossfading(true)
@@ -528,7 +626,9 @@ class PlaybackService : MediaLibraryService() {
             val pos = incoming.currentPosition.coerceAtLeast(0L)
             val dur = incoming.duration.takeIf { it > 0L } ?: prepared.song.duration
             audioEngineHost.notifyCrossfadeCompleted(prepared.song.id, pos, dur)
+            refreshDownloadPlaybackGuard()
         }
+        refreshDownloadPlaybackGuard()
     }
 
     private fun cancelCrossfadeSequence() {

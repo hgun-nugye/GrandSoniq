@@ -36,7 +36,7 @@ internal enum class MainTab(@param:StringRes val label: Int, val icon: ImageVect
 
 @Composable
 internal fun GrandSoniqBottomBar(
-    selectedTab: MainTab,
+    selectedTab: MainTab?,
     enabledTabs: Set<MainTab>,
     onTabSelected: (MainTab) -> Unit,
     modifier: Modifier = Modifier,

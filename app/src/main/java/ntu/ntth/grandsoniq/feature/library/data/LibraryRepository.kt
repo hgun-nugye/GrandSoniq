@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import ntu.ntth.grandsoniq.core.model.ProfileVisibility
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -486,8 +487,11 @@ class LibraryRepository @Inject constructor(
         hydratePlaylists(combined).sortedByDescending { it.createdAt }
     }
 
-    suspend fun loadProfileOverview(): ProfileOverviewData = coroutineScope {
-        val uid = currentUid()
+    suspend fun loadProfileOverview(
+        visibility: ProfileVisibility,
+        ownerUid: String? = null
+    ): ProfileOverviewData = coroutineScope {
+        val uid = ownerUid ?: currentUid()
         if (uid.isBlank()) {
             return@coroutineScope ProfileOverviewData(
                 user = guestUserFallback(),
@@ -497,36 +501,51 @@ class LibraryRepository @Inject constructor(
             )
         }
 
-        val userDocDeferred = async { firestore.collection(COL_USERS).document(uid).get().await() }
-        val ownedPlaylistsDeferred = async { loadOwnedPlaylists() }
-        val recentIdsDeferred = async {
+        val userDoc = async { firestore.collection(COL_USERS).document(uid).get().await() }
+        val playlists = if (visibility.playlists) async {
+            val documents = firestore.collection(COL_PLAYLISTS)
+                .whereEqualTo(FIELD_OWNER_ID, uid)
+                .whereEqualTo(FIELD_IS_PUBLIC, true)
+                .get().await().documents
+            hydratePlaylists(documents.mapNotNull { it.toPlaylistSafe() }).sortedByDescending { it.createdAt }
+        } else null
+        val recentIds = if (visibility.recent) async {
             queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
-                .filterNot { it.startsWith("local_") }
-        }
-        val followingArtistIdsDeferred = async {
-            queryUserRelationIds(COL_USER_FOLLOWING_ARTISTS, FIELD_ARTIST_ID, uid, FIELD_CREATED_AT)
-        }
-
-        val parsedUser = userDocDeferred.await().toUserSafe()
+        } else null
+        val parsedUser = userDoc.await().toUserSafe()
             ?: User(uid = uid, displayName = appLocaleManager.getString(R.string.library_default_user))
-        val user = resolveUserWithAuth(parsedUser, uid)
+        val user = if (ownerUid == null) resolveUserWithAuth(parsedUser, uid) else parsedUser
 
-        val recentSongIds = (recentIdsDeferred.await() + user.recentSongIds)
-            .filter { it.isNotBlank() && !it.startsWith("local_") }
-            .distinct()
-        val recentSongs = fetchSongsByIds(recentSongIds)
-        val recentArtistIds = recentSongs
-            .flatMap { it.resolvedArtistIds() }
-            .ifEmpty { (followingArtistIdsDeferred.await() + user.preferredArtistIds).distinct() }
-            .distinct()
-        val recentArtists = fetchArtistsByIds(recentArtistIds)
+        val recentSongs = if (recentIds != null) {
+            val ids = (recentIds.await() + user.recentSongIds)
+                .filter { it.isNotBlank() && !it.startsWith("local_") }
+                .distinct()
+            fetchSongsByIds(ids)
+        } else emptyList()
+        val recentArtists = if (visibility.recentArtists) {
+            fetchArtistsByIds(recentSongs.flatMap { it.resolvedArtistIds() }.distinct())
+        } else emptyList()
 
         ProfileOverviewData(
             user = user,
-            myPlaylists = ownedPlaylistsDeferred.await(),
-            recentSongs = recentSongs,
+            myPlaylists = playlists?.await().orEmpty(),
+            recentSongs = recentSongs.takeIf { visibility.recentSongs }.orEmpty(),
             recentArtists = recentArtists
         )
+    }
+    suspend fun loadProfileFollowIds(uid: String, followers: Boolean): List<String> {
+        val relation = if (followers) "followers" else "following"
+        return firestore.collection(COL_USERS).document(uid).collection(relation)
+            .get(Source.SERVER).await().documents.map { it.id }
+    }
+
+    suspend fun loadProfileFollowUsers(uid: String, followers: Boolean): List<User> = coroutineScope {
+        loadProfileFollowIds(uid, followers).map { memberUid ->
+            async {
+                firestore.collection(COL_USERS).document(memberUid).get().await()
+                    .toUserSafe()?.copy(uid = memberUid)
+            }
+        }.mapNotNull { it.await() }.sortedBy { it.displayName }
     }
 
     suspend fun loadAlbumDetail(albumId: String): AlbumDetailData = coroutineScope {

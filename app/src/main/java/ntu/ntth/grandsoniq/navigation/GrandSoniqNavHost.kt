@@ -54,6 +54,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
@@ -91,9 +92,15 @@ import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
+import ntu.ntth.grandsoniq.feature.auth.ui.HiddenListNotice
+import ntu.ntth.grandsoniq.feature.auth.ui.followListTitle
+import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
+import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -120,6 +127,7 @@ import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
+import ntu.ntth.grandsoniq.feature.social.ui.FollowListsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
@@ -129,6 +137,7 @@ import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 private val AvailableTabs = MainTab.entries.toSet()
+private const val ProfileOriginTab = "profile_origin_tab"
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -215,7 +224,8 @@ internal fun GrandSoniqNavHost(
     }
 
     val isFullScreenPlayerRoute =
-        currentRoute == AppDestination.Player.route ||
+        currentRoute == AppDestination.FollowLists.route ||
+            currentRoute == AppDestination.Player.route ||
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
@@ -286,7 +296,9 @@ internal fun GrandSoniqNavHost(
             }
             else -> null
         }
-        if (targetRoute != null && currentRoute != targetRoute) {
+        if (targetRoute == AppDestination.Profile.route && currentRoute == targetRoute) {
+            navController.clearProfileOrigin()
+        } else if (targetRoute != null && currentRoute != targetRoute) {
             val isMainTabRoute = targetRoute in setOf(
                 AppDestination.Home.route,
                 AppDestination.Discover.route,
@@ -334,10 +346,12 @@ internal fun GrandSoniqNavHost(
                 req.category == PushNotificationCategory.SECURITY -> {
                 val target = if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
                 navController.navigate(target) { launchSingleTop = true }
+                if (target == AppDestination.Profile.route) navController.clearProfileOrigin()
             }
             req.targetRoute.isNotBlank() -> {
                 runCatching {
                     navController.navigate(req.targetRoute) { launchSingleTop = true }
+                    if (req.targetRoute == AppDestination.Profile.route) navController.clearProfileOrigin()
                 }
             }
             else -> {
@@ -434,8 +448,12 @@ internal fun GrandSoniqNavHost(
     var discoverResetTrigger by remember { mutableIntStateOf(0) }
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
     var friendsResetTrigger by remember { mutableIntStateOf(0) }
-    val selectedTab = remember(navBackStackEntry, currentRoute) {
-        resolveSelectedTab(navController, currentRoute)
+    val selectedTab = if (currentRoute == AppDestination.Profile.route) {
+        val origin = navBackStackEntry?.savedStateHandle
+            ?.getStateFlow<String?>(ProfileOriginTab, null)?.collectAsStateWithLifecycle()?.value
+        AvailableTabs.firstOrNull { it.route() == origin }
+    } else {
+        remember(navBackStackEntry, currentRoute) { resolveSelectedTab(navController, currentRoute) }
     }
 
     val openOfflineScreen = {
@@ -457,9 +475,23 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    val profileEntry = navBackStackEntry?.takeIf { currentRoute == AppDestination.Profile.route }
+    val profileViewModel = profileEntry?.let { hiltViewModel<ProfileViewModel>(it) }
+    val profileSheet = profileViewModel?.profileSheet?.collectAsStateWithLifecycle()?.value
+    val socialViewModel = navBackStackEntry?.takeIf {
+        currentRoute == AppDestination.Friends.route || currentRoute == AppDestination.UserProfile.route
+    }
+        ?.let { hiltViewModel<SocialViewModel>(it) }
+    val viewedFollowList = socialViewModel?.viewedFollowList?.collectAsStateWithLifecycle()?.value
+    val showsProfileOverlay = profileSheet != null || viewedFollowList != null
+    val profileHazeState = rememberHazeState()
+    val openFollowLists: (String, String, Boolean) -> Unit = { uid, name, followers ->
+        navController.navigate(AppDestination.FollowLists.createRoute(uid, name, followers))
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !isFullScreenPlayerRoute,
+        gesturesEnabled = !isFullScreenPlayerRoute && !showsProfileOverlay,
         scrimColor = Color.Black.copy(alpha = 0.6f),
         modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
         drawerContent = {
@@ -468,8 +500,13 @@ internal fun GrandSoniqNavHost(
                 onProfileClick = {
                     coroutineScope.launch { drawerState.close() }
                     if (sessionUser != null) {
-                        navController.navigate(AppDestination.Profile.route) {
-                            launchSingleTop = true
+                        val fromRoute = navController.currentDestination?.route
+                        if (fromRoute != AppDestination.Profile.route) {
+                            val origin = mainTabForRoute(fromRoute)
+                                ?: mainTabForRoute(navController.previousBackStackEntry?.destination?.route)
+                            navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                            navController.currentBackStackEntry?.savedStateHandle
+                                ?.set(ProfileOriginTab, origin?.route())
                         }
                     } else {
                         navController.navigate(AppDestination.Auth.route) {
@@ -498,9 +535,10 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Offline.route
         val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
             currentRoute == AppDestination.ArtistDetail.route
-        val usesOverlayDock = isMainTab || isCatalogDetail
+        val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
         val backdrop = when {
             currentRoute == AppDestination.Home.route -> Modifier.homeBackdrop()
+            currentRoute == AppDestination.FollowLists.route -> Modifier.background(HomeDesign.Background)
             usesBrowsePalette -> Modifier.browseBackdrop()
             isCatalogDetail -> Modifier.background(CatalogDetailDesign.Background)
             currentRoute == AppDestination.PremiumManagement.route -> Modifier.premiumManagementBackdrop()
@@ -509,6 +547,7 @@ internal fun GrandSoniqNavHost(
         SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (showsProfileOverlay) Modifier.profileSheetBackdrop(profileHazeState) else Modifier)
                 .then(backdrop)
                 .then(if (isMainTab) Modifier.tabStatusBarBackground() else Modifier)
                 .safeDrawingPadding()
@@ -697,13 +736,72 @@ internal fun GrandSoniqNavHost(
                     FriendsScreen(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
-                        resetTrigger = friendsResetTrigger
+                        resetTrigger = friendsResetTrigger,
+                        onOpenFollowList = openFollowLists,
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlayRecentSong = { song, songs ->
+                            playerViewModel.playQueue(
+                                songs = songs.ifEmpty { listOf(song) },
+                                startSong = song,
+                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                            )
+                        }
+                    )
+                }
+
+                composable(
+                    route = AppDestination.UserProfile.route,
+                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                ) { entry ->
+                    FriendsScreen(
+                        profileUid = entry.arguments?.getString("uid").orEmpty(),
+                        onProfileBack = { navController.popBackStack() },
+                        onOpenFollowList = openFollowLists,
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlayRecentSong = { song, songs ->
+                            playerViewModel.playQueue(
+                                songs = songs.ifEmpty { listOf(song) },
+                                startSong = song,
+                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                            )
+                        }
+                    )
+                }
+
+                composable(
+                    route = AppDestination.FollowLists.route,
+                    arguments = listOf(
+                        navArgument("uid") { type = NavType.StringType },
+                        navArgument("followers") { type = NavType.BoolType },
+                        navArgument("name") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        }
+                    )
+                ) { entry ->
+                    FollowListsRoute(
+                        ownerUid = entry.arguments?.getString("uid").orEmpty(),
+                        ownerName = entry.arguments?.getString("name").orEmpty(),
+                        initialFollowers = entry.arguments?.getBoolean("followers") ?: true,
+                        onBack = { navController.popBackStack() },
+                        onOpenUser = { uid ->
+                            val target = if (uid == accountUid) AppDestination.Profile.route
+                            else AppDestination.UserProfile.createRoute(uid)
+                            navController.navigate(target)
+                        }
                     )
                 }
 
                 composable(AppDestination.Profile.route) {
                     ProfileRoute(
                         onBack = { navController.popBackStack() },
+                        onOpenFollowList = { user, followers ->
+                            openFollowLists(user.uid, user.displayName, followers)
+                        },
                         onOpenPlaylist = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
                                 launchSingleTop = true
@@ -711,21 +809,6 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        },
-                        onOpenSettings = {
-                            navController.navigate(AppDestination.Settings.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenPersonalData = {
-                            navController.navigate(AppDestination.PersonalData.route) {
-                                launchSingleTop = true
-                            }
                         },
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
@@ -980,6 +1063,7 @@ internal fun GrandSoniqNavHost(
                 slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 }
         ) {
             lastMiniPlayerSong?.let { activeSong ->
+                val downloadBlock = playbackSnapshot.downloadPlaybackBlock?.takeUnless { playerUiState.isOnline }
                 MiniPlayerBar(
                     song = activeSong,
                     isPlaying = playbackSnapshot.isPlaying,
@@ -987,6 +1071,11 @@ internal fun GrandSoniqNavHost(
                     isFavorite = activeSong.id in playerUiState.favoriteSongIds,
                     onToggleFavorite = { playerViewModel.toggleFavorite(activeSong) },
                     onTogglePlayPause = playbackController::togglePlayPause,
+                    isDownloadLocked = downloadBlock != null,
+                    onTogglePlayPause = {
+                        if (downloadBlock != null) lockedSongNotice = downloadBlock
+                        else playbackController.togglePlayPause()
+                    },
                     onNext = playbackController::skipNext,
                     onPrevious = playbackController::skipPrevious,
                     onDismiss = playbackController::stopPlayback,
@@ -1032,6 +1121,17 @@ internal fun GrandSoniqNavHost(
         }
                 }
             })
+        }
+        if (profileSheet != null) {
+            ProfileSheetOverlay(profileSheet, profileViewModel, profileHazeState)
+        }
+        if (viewedFollowList != null) {
+            HiddenListNotice(
+                title = followListTitle(viewedFollowList.followers),
+                profileName = viewedFollowList.ownerName,
+                onDismiss = socialViewModel::closeViewedFollowList,
+                hazeState = profileHazeState
+            )
         }
     }
 
@@ -1222,6 +1322,14 @@ private fun hasRouteOnBackStack(navController: NavController, route: String): Bo
         navController.getBackStackEntry(route)
         true
     }.getOrDefault(false)
+
+private fun NavController.clearProfileOrigin() {
+    currentBackStackEntry?.savedStateHandle?.set<String?>(ProfileOriginTab, null)
+}
+
+private fun mainTabForRoute(route: String?): MainTab? =
+    if (route == AppDestination.Offline.route) MainTab.Library
+    else AvailableTabs.firstOrNull { it.route() == route }
 
 private fun resolveSelectedTab(
     navController: NavController,

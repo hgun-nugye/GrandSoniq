@@ -24,8 +24,11 @@ import ntu.ntth.grandsoniq.core.auth.AccountAccessSummary
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.PremiumCache
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.checkOfflinePlayback
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackDeadline
 import ntu.ntth.grandsoniq.core.database.PremiumCacheRepository
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toUserSafe
@@ -50,6 +53,8 @@ class BillingRepository @Inject constructor(
     private val _offlinePlaybackAccess = MutableStateFlow<OfflinePlaybackAccess?>(null)
     val offlinePlaybackAccess = _offlinePlaybackAccess.asStateFlow()
 
+    @Volatile
+    private var cachedOfflinePlayback: PremiumCache? = null
     private var observedUid: String? = null
     private var registration: ListenerRegistration? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -73,6 +78,7 @@ class BillingRepository @Inject constructor(
             if (uid != observedUid) {
                 registration?.remove()
                 observedUid = uid
+                cachedOfflinePlayback = null
                 _premiumAccount.value = null
                 _accessSummary.value = PermissionChecker.summarize(null)
                 registration = uid?.let {
@@ -163,11 +169,22 @@ class BillingRepository @Inject constructor(
             runCatching { premiumCache.updateLastSeenTime(currentUid, now) ?: premiumCache.read(currentUid) }
                 .getOrNull() ?: runCatching { premiumCache.read(currentUid) }.getOrNull()
         }
+        if (uid == auth.currentUser?.uid) cachedOfflinePlayback = cache
+        return currentOfflinePlaybackAccess(now, serverVerified).also { _offlinePlaybackAccess.value = it }
+    }
+
+    internal fun currentOfflinePlaybackAccess(
+        now: Long = System.currentTimeMillis(),
+        serverVerified: Boolean = false
+    ): OfflinePlaybackAccess {
+        val cache = cachedOfflinePlayback
+        val result = checkOfflinePlayback(now, auth.currentUser?.uid, cache)
         return OfflinePlaybackAccess(
-            result = checkOfflinePlayback(now, uid, cache),
-            isOnline = online,
-            serverVerified = serverVerified
-        ).also { _offlinePlaybackAccess.value = it }
+            result = result,
+            isOnline = networkMonitor.currentStatus().isOnline,
+            serverVerified = serverVerified,
+            validUntilMillis = cache?.offlinePlaybackDeadline().takeIf { result == OfflinePlaybackResult.Allowed }
+        )
     }
 
     fun onAppForegrounded() {

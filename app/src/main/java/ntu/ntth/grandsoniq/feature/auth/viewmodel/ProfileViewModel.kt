@@ -1,8 +1,14 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +21,11 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
+import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -27,6 +38,8 @@ enum class ProfileRecentTab {
     SONGS
 }
 
+enum class ProfileSheet { EDIT, PRIVACY }
+
 data class ProfileUiState(
     val isLoading: Boolean = true,
     val user: User? = null,
@@ -38,8 +51,14 @@ data class ProfileUiState(
     val showEditDialog: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
     val isSaving: Boolean = false,
-    val feedbackMessage: String? = null
-)
+    val feedbackMessage: String? = null,
+    val privacy: ProfilePrivacy? = null,
+    val privacyConfirmed: Boolean = false,
+    val isOnline: Boolean = true,
+    val privacyFeedback: Boolean = false
+) {
+    val visibility get() = ProfileVisibility.from(privacy, isOwner = true)
+}
 
 sealed interface ProfileUiEvent {
     data class OpenCreatedPlaylist(val playlistId: String) : ProfileUiEvent
@@ -51,24 +70,149 @@ class ProfileViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
     private val playbackController: PlaybackController,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val savedStateHandle: SavedStateHandle,
+    private val settingsRepository: SettingsRepository,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    val profileSheet = savedStateHandle.getStateFlow<ProfileSheet?>("profile_sheet", null)
+
+    fun setProfileSheet(sheet: ProfileSheet?) {
+        savedStateHandle["profile_sheet"] = sheet
+    }
+
+    private var privacyUid: String? = null
+    private var privacyJob: Job? = null
+    private var overviewJob: Job? = null
+    private var latestPrivacy: ProfilePrivacy? = null
+    private var privacyRevision = 0
+    private val pending = mutableMapOf<ProfilePrivacySection, Boolean>()
+    private val writes = mutableMapOf<ProfilePrivacySection, Job>()
+
+    fun setProfileSectionPublic(section: ProfilePrivacySection, isPublic: Boolean) {
+        val uid = privacyUid ?: return
+        if (!_uiState.value.privacyConfirmed || !networkMonitor.currentStatus().isOnline) return
+
+        pending[section] = isPublic
+        publishPrivacy()
+        if (writes[section]?.isActive == true) return
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                while (true) {
+                    val value = pending[section] ?: break
+                    try {
+                        settingsRepository.setPrivacy(uid, section, value)
+                        latestPrivacy = (latestPrivacy ?: ProfilePrivacy()).with(section, value)
+                        privacyRevision++
+                        if (pending[section] == value) pending.remove(section)
+                        publishPrivacy()
+                    } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (pending[section] == value) pending.remove(section)
+                        _uiState.update { it.copy(privacyFeedback = true) }
+                        publishPrivacy()
+                        // Discard the read if a newer listener update or another successful write won the race.
+                        val revision = privacyRevision
+                        try {
+                            val remote = settingsRepository.loadPrivacy(uid)
+                            if (privacyRevision == revision) {
+                                latestPrivacy = remote
+                                privacyRevision++
+                                publishPrivacy()
+                            }
+                        } catch (_: Exception) {
+                            currentCoroutineContext().ensureActive()
+                        }
+                    }
+                }
+            } finally {
+                if (writes[section] === currentCoroutineContext()[Job]) writes.remove(section)
+            }
+        }
+        writes[section] = job
+        job.start()
+    }
+
+    fun clearPrivacyFeedback() {
+        _uiState.update { it.copy(privacyFeedback = false) }
+    }
+
+    private fun publishPrivacy() {
+        val previous = _uiState.value.visibility
+        val privacy = latestPrivacy?.let { base ->
+            pending.entries.fold(base) { current, (field, value) -> current.with(field, value) }
+        }
+        val visibility = ProfileVisibility.from(privacy, isOwner = true)
+        _uiState.update { state ->
+            val tab = when {
+                !visibility.recentArtists && visibility.recentSongs -> ProfileRecentTab.SONGS
+                !visibility.recentSongs && visibility.recentArtists -> ProfileRecentTab.ARTISTS
+                else -> state.selectedRecentTab
+            }
+            state.copy(
+                privacy = privacy,
+                myPlaylists = state.myPlaylists.takeIf { visibility.playlists }.orEmpty(),
+                recentArtists = state.recentArtists.takeIf { visibility.recentArtists }.orEmpty(),
+                recentSongs = state.recentSongs.takeIf { visibility.recentSongs }.orEmpty(),
+                selectedRecentTab = tab,
+                showAllRecent = state.showAllRecent && tab == state.selectedRecentTab
+            )
+        }
+        if (previous.copy(followLists = visibility.followLists) != visibility) refresh()
+    }
+
+    private fun observePrivacy(uid: String?) {
+        if (privacyUid == uid) return
+        privacyJob?.cancel()
+        overviewJob?.cancel()
+        writes.values.toList().forEach { it.cancel() }
+        writes.clear()
+        pending.clear()
+        privacyUid = uid
+        latestPrivacy = null
+        privacyRevision++
+        _uiState.update {
+            it.copy(privacy = null, privacyConfirmed = false, privacyFeedback = false, myPlaylists = emptyList(),
+                recentArtists = emptyList(), recentSongs = emptyList())
+        }
+        if (uid == null) return
+        privacyJob = viewModelScope.launch {
+            try {
+                settingsRepository.observeOwnPrivacy(uid).collect { snapshot ->
+                    if (snapshot.confirmed || !_uiState.value.privacyConfirmed) {
+                        if (snapshot.privacy != null) {
+                            latestPrivacy = snapshot.privacy
+                            privacyRevision++
+                        }
+                        if (snapshot.confirmed) _uiState.update { it.copy(privacyConfirmed = true) }
+                        publishPrivacy()
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(privacyConfirmed = false) }
+            }
+        }
+    }
 
     private val _events = MutableSharedFlow<ProfileUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<ProfileUiEvent> = _events.asSharedFlow()
 
     init {
         observeUser()
-        refresh()
+        viewModelScope.launch {
+            networkMonitor.status.collect { status -> _uiState.update { it.copy(isOnline = status.isOnline) } }
+        }
     }
 
     private fun observeUser() {
         viewModelScope.launch {
             authRepository.observeCurrentUser().collect { current ->
-                val previousUid = _uiState.value.user?.uid
                 _uiState.update { state ->
                     val merged = if (current != null && state.user?.uid == current.uid) {
                         current.copy(
@@ -80,20 +224,25 @@ class ProfileViewModel @Inject constructor(
                     }
                     state.copy(user = merged)
                 }
-                if (current != null && current.uid != previousUid) {
-                    refresh()
-                }
+                observePrivacy(current?.uid)
             }
         }
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        val uid = privacyUid ?: return
+        val visibility = _uiState.value.visibility
+        overviewJob?.cancel()
+        overviewJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            runCatching { libraryRepository.loadProfileOverview() }
+            runCatching { libraryRepository.loadProfileOverview(visibility) }
                 .onSuccess { data ->
+                    if (privacyUid != uid || data.user.uid != uid) return@launch
+                    currentCoroutineContext().ensureActive()
                     _uiState.update { state ->
                         val resolvedTab = when {
+                            !visibility.recentArtists && visibility.recentSongs -> ProfileRecentTab.SONGS
+                            !visibility.recentSongs && visibility.recentArtists -> ProfileRecentTab.ARTISTS
                             data.recentArtists.isEmpty() && data.recentSongs.isNotEmpty() -> ProfileRecentTab.SONGS
                             else -> state.selectedRecentTab
                         }
@@ -113,6 +262,7 @@ class ProfileViewModel @Inject constructor(
                     }
                 }
                 .onFailure {
+                    currentCoroutineContext().ensureActive()
                     _uiState.update { it.copy(isLoading = false) }
                 }
         }
@@ -185,7 +335,7 @@ class ProfileViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        myPlaylists = (listOf(created) + it.myPlaylists).distinctBy { pl -> pl.id },
+                        myPlaylists = if (created.isPublic && it.visibility.playlists) listOf(created) + it.myPlaylists else it.myPlaylists,
                         showCreatePlaylistDialog = false
                     )
                 }

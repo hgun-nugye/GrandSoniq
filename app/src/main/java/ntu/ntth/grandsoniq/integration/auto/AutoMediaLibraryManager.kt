@@ -25,7 +25,10 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.feature.discover.data.RecognitionMatcher
@@ -35,7 +38,6 @@ import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -217,6 +219,7 @@ class AutoMediaLibraryManager @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val catalogHydrator: CatalogHydrator,
     private val networkMonitor: NetworkMonitor,
+    private val billingRepository: BillingRepository,
     private val playbackController: PlaybackController,
     private val audioEngineHost: AudioEngineHost,
     private val widgetPlaybackCache: WidgetPlaybackCache,
@@ -366,7 +369,8 @@ class AutoMediaLibraryManager @Inject constructor(
                 songs = filteredSongs,
                 index = safeIndex,
                 sourceTitle = resolvedTitle,
-                startPositionMs = startPositionMs.coerceAtLeast(0L)
+                startPositionMs = startPositionMs.coerceAtLeast(0L),
+                resolvedAudioUrl = mediaItems[safeIndex].localConfiguration?.uri?.toString().orEmpty()
             )
             audioEngineHost.onTrackStarted(activeSong)
         }
@@ -404,7 +408,8 @@ class AutoMediaLibraryManager @Inject constructor(
                     songs = playable.map { it.first },
                     index = targetIdx,
                     sourceTitle = snapshot.sourceTitle.ifBlank { appLocaleManager.getString(R.string.auto_resume_source) },
-                    startPositionMs = resumePos
+                    startPositionMs = resumePos,
+                    resolvedAudioUrl = playable[targetIdx].second.localConfiguration?.uri?.toString().orEmpty()
                 )
             }
             MediaSession.MediaItemsWithStartPosition(
@@ -454,13 +459,24 @@ class AutoMediaLibraryManager @Inject constructor(
         songs: List<Song>,
         quality: AudioQuality
     ): List<Pair<Song, MediaItem>> {
-        val online = networkMonitor.currentStatus().isOnline
+        var offlineAccess: OfflinePlaybackAccess? = null
         return songs.mapNotNull { song ->
             val localPath = runCatching { offlineRepository.getLocalAudioPathIfDownloaded(song.id) }.getOrNull()
-            val localUri = localPath?.takeIf { it.isNotBlank() }?.let { path ->
-                if (path.contains("://")) path else File(path).toURI().toString()
+            val localUri = PlaybackController.resolveLocalUri(localPath)
+            val fallbackUri = song.resolveAudioUrl(quality)
+            val online = networkMonitor.currentStatus().isOnline
+            val fileUri = localUri ?: fallbackUri.takeIf {
+                PlaybackController.isDeviceLocalSong(song, it) && PlaybackController.isLocalPlayableUri(it)
             }
-            val uri = localUri ?: if (online) song.resolveAudioUrl(quality) else ""
+            val uri = when {
+                fileUri != null && PlaybackController.isPremiumDownloadSource(song.id, fileUri) && !online -> {
+                    val access = offlineAccess ?: billingRepository.refreshOfflinePlaybackAccess().also { offlineAccess = it }
+                    fileUri.takeIf { access.result == OfflinePlaybackResult.Allowed }.orEmpty()
+                }
+                fileUri != null -> fileUri
+                online && !PlaybackController.isLocalPlayableUri(fallbackUri) -> fallbackUri
+                else -> ""
+            }
             if (uri.isBlank()) null
             else song to AutoMediaTree.toPlayableMediaItem(song, uri)
         }

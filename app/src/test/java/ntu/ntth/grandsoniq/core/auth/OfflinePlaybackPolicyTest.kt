@@ -56,6 +56,19 @@ class OfflinePlaybackPolicyTest {
     }
 
     @Test
+    fun `download guard wakes at the earliest premium or grace deadline`() {
+        val byPremium = cache(premiumUntil = now + 5L)
+        assertEquals(now + 5L, byPremium.offlinePlaybackDeadline())
+        assertEquals(OfflinePlaybackResult.Allowed, checkOfflinePlayback(now + 4L, "user-a", byPremium))
+        assertEquals(OfflinePlaybackResult.PremiumExpired, checkOfflinePlayback(now + 5L, "user-a", byPremium))
+
+        val byGrace = cache(premiumUntil = now + 60_000L, lastVerifiedAt = now - grace + 5L)
+        assertEquals(now + 6L, byGrace.offlinePlaybackDeadline())
+        assertEquals(OfflinePlaybackResult.Allowed, checkOfflinePlayback(now + 5L, "user-a", byGrace))
+        assertEquals(OfflinePlaybackResult.GracePeriodExpired, checkOfflinePlayback(now + 6L, "user-a", byGrace))
+    }
+
+    @Test
     fun `premium expires at its exact boundary`() {
         assertEquals(OfflinePlaybackResult.Allowed, checkOfflinePlayback(now, "user-a", cache(premiumUntil = now + 1), grace, tolerance))
         assertEquals(OfflinePlaybackResult.PremiumExpired, checkOfflinePlayback(now, "user-a", cache(premiumUntil = now), grace, tolerance))
