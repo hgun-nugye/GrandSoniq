@@ -283,9 +283,13 @@ class PlayerViewModel @Inject constructor(
 
     val uiState: StateFlow<PlayerUiState> = combine(
         baseUiState,
-        billingRepository.offlinePlaybackAccess
-    ) { state, access ->
-        state.copy(offlinePlaybackAccess = access)
+        billingRepository.offlinePlaybackAccess,
+        settingsRepository.privateListeningEnabled
+    ) { state, access, isPrivate ->
+        state.copy(
+            offlinePlaybackAccess = access,
+            isPrivateListening = isPrivate
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),

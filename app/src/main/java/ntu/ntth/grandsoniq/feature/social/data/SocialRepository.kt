@@ -28,7 +28,11 @@ internal data class FriendProfile(
     val currentSongCover: String? = null,
     val recentReactionEmoji: String? = null,
     val listenedTrackCount: Int = 0,
-    val publicPlaylists: List<FriendPlaylist> = emptyList()
+    val publicPlaylists: List<FriendPlaylist> = emptyList(),
+    val isJamming: Boolean = false,
+    val jamRoomId: String? = null,
+    val jamMemberCount: Int? = null,
+    val isPaused: Boolean = false
 ) {
     val trendingScore: Double
         get() = (followerCount * 1.5) + (totalViews * 0.8)
@@ -59,6 +63,13 @@ internal class SocialRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
     val profileAvatar = DEFAULT_MEMBER_AVATAR_URI
+
+    /** Tên hiển thị của người dùng hiện tại (displayName, nếu trống thì phần trước @ của email). */
+    val myDisplayName: String
+        get() = auth.currentUser?.let { user ->
+            user.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
+        }.orEmpty()
     private val currentUid: String? get() = auth.currentUser?.uid
 
     val connections: Flow<FriendConnections> = callbackFlow {
@@ -246,6 +257,7 @@ internal class SocialRepository(
             updates["currentSongId"] = null
             updates["currentSongTitle"] = null
             updates["currentSongArtist"] = null
+            updates["currentSongCover"] = null
         }
         db.collection("users").document(myUid)
             .set(updates, com.google.firebase.firestore.SetOptions.merge())

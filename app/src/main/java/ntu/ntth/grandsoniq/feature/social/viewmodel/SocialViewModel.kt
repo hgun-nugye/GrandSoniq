@@ -10,7 +10,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
@@ -28,10 +30,16 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.feature.social.data.BlendLibraryRepository
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
+import ntu.ntth.grandsoniq.feature.social.data.BlendSong
+import ntu.ntth.grandsoniq.feature.social.data.CollaborativePlaylist
+import ntu.ntth.grandsoniq.feature.social.data.CollaboratorRole
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamInvite
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamQueueTrack
 import ntu.ntth.grandsoniq.feature.social.data.SocialCollabRepository
 import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
@@ -75,6 +83,7 @@ internal class SocialViewModel @Inject constructor(
     private val repository = SocialRepository()
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
+    private val blendRepository = BlendLibraryRepository()
 
     private val _viewedProfile = MutableStateFlow<ViewedFriendProfile?>(null)
     val viewedProfile = _viewedProfile.asStateFlow()
@@ -185,10 +194,7 @@ internal class SocialViewModel @Inject constructor(
                 if (result.isFailure) current.copy(pending = current.pending - uid)
                 else current.copy(
                     pending = current.pending - uid,
-                    viewerFollowing = if (desired) current.viewerFollowing + uid else current.viewerFollowing - uid,
-                    following = if (desired && current.ownerUid == current.viewerUid && current.following.none { it.uid == uid }) {
-                        current.following + user
-                    } else current.following
+                    viewerFollowing = if (desired) current.viewerFollowing + uid else current.viewerFollowing - uid
                 )
             }
             if (result.isFailure) _followFailed.tryEmit(Unit)
@@ -202,8 +208,13 @@ internal class SocialViewModel @Inject constructor(
     }
 
     val profileAvatar = repository.profileAvatar
+    val myDisplayName: String get() = repository.myDisplayName
 
     val people: StateFlow<List<FriendProfile>> = repository.people
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Lời mời Live Jam gửi tới mình. */
+    val liveJamInvites: StateFlow<List<LiveJamInvite>> = collabRepository.observeLiveJamInvites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val connections: StateFlow<FriendConnections> = repository.connections
@@ -229,6 +240,14 @@ internal class SocialViewModel @Inject constructor(
     private val _blendMyListenedCount = MutableStateFlow<Int?>(null)
     val blendMyListenedCount: StateFlow<Int?> = _blendMyListenedCount.asStateFlow()
 
+    // Thông tin bài hát thật (tên, nghệ sĩ, ảnh bìa) của Blend đang mở.
+    private val _blendSongs = MutableStateFlow<List<BlendSong>>(emptyList())
+    val blendSongs: StateFlow<List<BlendSong>> = _blendSongs.asStateFlow()
+
+    // Yêu cầu phát Blend: lớp giữ trình phát nhạc cần collect luồng này.
+    private val _playBlendEvents = MutableSharedFlow<List<BlendSong>>(extraBufferCapacity = 1)
+    val playBlendEvents = _playBlendEvents.asSharedFlow()
+
     // --- STATE CHO LIVE JAM ---
     private val _activeLiveJamRoom = MutableStateFlow<LiveJamRoom?>(null)
     val activeLiveJamRoom: StateFlow<LiveJamRoom?> = _activeLiveJamRoom.asStateFlow()
@@ -240,8 +259,19 @@ internal class SocialViewModel @Inject constructor(
 
     fun refreshWeeklyDna() {
         viewModelScope.launch {
-            dnaRepository.getWeeklyMusicDna()
-                .onSuccess { _weeklyDna.value = it }
+            val dna = dnaRepository.getWeeklyMusicDna().getOrNull() ?: return@launch
+            _weeklyDna.value = dna
+            if (dna.topArtists.isEmpty()) return@launch
+            // Tìm người bạn hợp gu nhất để điền ô "Hợp gu với ..." (trước đây luôn là 82% giả).
+            val friendIds = withTimeoutOrNull(3_000L) {
+                repository.connections.first { it.friends.isNotEmpty() }.friends
+            }.orEmpty()
+            dnaRepository.bestFriendMatch(dna.topArtists, friendIds).getOrNull()?.let { match ->
+                _weeklyDna.value = dna.copy(
+                    friendCompatibilityPercent = match.percent,
+                    compatFriendName = match.name
+                )
+            }
         }
     }
     fun toggleFollow(personId: String) {
@@ -272,9 +302,13 @@ internal class SocialViewModel @Inject constructor(
         _blendSession.value = null
         _blendError.value = null
         _blendMyListenedCount.value = null
+        _blendSongs.value = emptyList()
         viewModelScope.launch {
             collabRepository.getOrCreateDailyBlend(friend)
-                .onSuccess { _blendSession.value = it }
+                .onSuccess { session ->
+                    _blendSession.value = session
+                    loadBlendSongs(session.blendedSongIds)
+                }
                 .onFailure { error ->
                     collabRepository.getMyListenedTrackCount()
                         .onSuccess { _blendMyListenedCount.value = it }
@@ -289,7 +323,29 @@ internal class SocialViewModel @Inject constructor(
         }
     }
 
+    private fun loadBlendSongs(ids: List<String>) {
+        viewModelScope.launch {
+            blendRepository.lookupSongs(ids).onSuccess { _blendSongs.value = it }
+        }
+    }
+
+    fun playBlend() {
+        val songs = _blendSongs.value
+        if (songs.isEmpty()) _messages.tryEmit("Blend chưa có bài hát để phát")
+        else _playBlendEvents.tryEmit(songs)
+    }
+
+    fun saveBlendAsPlaylist(title: String) {
+        val ids = _blendSession.value?.blendedSongIds.orEmpty()
+        viewModelScope.launch {
+            blendRepository.saveSongsAsPlaylist(title, ids)
+                .onSuccess { _messages.tryEmit("Đã lưu playlist \"$title\"") }
+                .onFailure { reportFailure(it, "Không thể lưu playlist") }
+        }
+    }
+
     fun closeBlend() {
+        _blendSongs.value = emptyList()
         _blendTargetFriend.value = null
         _blendSession.value = null
         _blendError.value = null
@@ -309,6 +365,49 @@ internal class SocialViewModel @Inject constructor(
                     _messages.tryEmit("Không thể tạo phòng: ${it.message ?: "lỗi không xác định"}")
                 }
         }
+    }
+
+    fun createLiveJamWithOptions(
+        title: String,
+        maxMembers: Int,
+        accessMode: String,
+        hostOnlyControl: Boolean
+    ) {
+        viewModelScope.launch {
+            collabRepository.createLiveJamRoomWithOptions(
+                title = title,
+                maxMembers = maxMembers,
+                accessMode = accessMode,
+                guestCanControl = !hostOnlyControl
+            ).onSuccess { room -> observeRoom(room.roomId) }
+                .onFailure {
+                    _messages.tryEmit("Không thể tạo phòng: ${it.message ?: "lỗi không xác định"}")
+                }
+        }
+    }
+
+    /** Mời một người bạn vào phòng đang tham gia. */
+    fun inviteToLiveJam(friendUid: String) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.inviteToLiveJam(roomId, friendUid)
+                .onSuccess { _messages.tryEmit("Đã gửi lời mời") }
+                .onFailure {
+                    android.util.Log.e("SocialViewModel", "Invite live jam failed", it)
+                    _messages.tryEmit("Không thể gửi lời mời: ${it.message ?: "lỗi không xác định"}")
+                }
+        }
+    }
+
+    fun acceptLiveJamInvite(roomId: String, context: Context) {
+        viewModelScope.launch {
+            joinAndObserve(roomId, context)
+            collabRepository.dismissLiveJamInvite(roomId)
+        }
+    }
+
+    fun declineLiveJamInvite(roomId: String) {
+        viewModelScope.launch { collabRepository.dismissLiveJamInvite(roomId) }
     }
 
     fun startLiveJamWith(friend: FriendProfile) {
@@ -368,14 +467,127 @@ internal class SocialViewModel @Inject constructor(
         liveJamObserveJob?.cancel()
         liveJamObserveJob = viewModelScope.launch {
             collabRepository.observeLiveJamRoom(roomId).collect { room ->
-                _activeLiveJamRoom.value = room
+                val me = collabRepository.myUid
+                when {
+                    room == null -> {
+                        _activeLiveJamRoom.value = null
+                        _messages.tryEmit("Phòng Live Jam đã kết thúc")
+                        liveJamObserveJob?.cancel()
+                    }
+                    me != null && me !in room.memberIds -> {
+                        _activeLiveJamRoom.value = null
+                        _messages.tryEmit("Bạn không còn ở trong phòng này")
+                        liveJamObserveJob?.cancel()
+                    }
+                    else -> _activeLiveJamRoom.value = room
+                }
             }
         }
     }
 
     fun sendLiveJamEmoji(emoji: String) {
         val roomId = _activeLiveJamRoom.value?.roomId ?: return
-        viewModelScope.launch { collabRepository.sendLiveJamReaction(roomId, emoji) }
+        viewModelScope.launch { collabRepository.sendLiveJamReaction(roomId, emoji, myDisplayName) }
+    }
+
+    /** Lấy thông điệp lỗi do mình tự đặt (check/IllegalStateException); lỗi khác dùng câu mặc định. */
+    private fun failureText(error: Throwable, fallback: String): String =
+        generateSequence(error) { it.cause }
+            .firstOrNull { it is IllegalStateException }
+            ?.message?.takeIf { it.isNotBlank() }
+            ?: fallback
+
+    private fun reportFailure(error: Throwable, fallback: String) {
+        android.util.Log.e("SocialViewModel", fallback, error)
+        _messages.tryEmit(failureText(error, fallback))
+    }
+
+    fun toggleGuestControl(canControl: Boolean) {
+        val room = _activeLiveJamRoom.value ?: return
+        viewModelScope.launch {
+            collabRepository.updateGuestPermissions(room.roomId, canControl, room.guestCanInvite)
+                .onFailure { reportFailure(it, "Không thể đổi quyền điều khiển") }
+        }
+    }
+
+    fun toggleGuestInvite(canInvite: Boolean) {
+        val room = _activeLiveJamRoom.value ?: return
+        viewModelScope.launch {
+            collabRepository.updateGuestPermissions(room.roomId, room.guestCanControl, canInvite)
+                .onFailure { reportFailure(it, "Không thể đổi quyền mời người") }
+        }
+    }
+
+    fun kickMemberFromJam(targetUid: String) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.kickMember(roomId, targetUid)
+                .onSuccess { _messages.tryEmit("Đã xóa người dùng khỏi phòng") }
+                .onFailure { reportFailure(it, "Không thể xóa người dùng") }
+        }
+    }
+
+    fun transferHostJam(newHostUid: String) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.transferHost(roomId, newHostUid)
+                .onSuccess { _messages.tryEmit("Đã chuyển quyền Host") }
+                .onFailure { reportFailure(it, "Không thể chuyển quyền Host") }
+        }
+    }
+
+    fun endLiveJamForEveryone() {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        liveJamObserveJob?.cancel()
+        _activeLiveJamRoom.value = null
+        viewModelScope.launch {
+            collabRepository.endLiveJamForEveryone(roomId)
+                .onSuccess { _messages.tryEmit("Jam đã kết thúc") }
+                .onFailure { reportFailure(it, "Không thể kết thúc Jam") }
+        }
+    }
+
+    fun addToJamQueue(track: LiveJamQueueTrack) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.addToJamQueue(roomId, track)
+                .onSuccess { _messages.tryEmit("Đã thêm vào hàng đợi") }
+                .onFailure { reportFailure(it, "Không thể thêm vào hàng đợi") }
+        }
+    }
+
+    fun removeFromJamQueue(trackId: String) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.removeFromJamQueue(roomId, trackId)
+                .onFailure { reportFailure(it, "Không thể xóa khỏi hàng đợi") }
+        }
+    }
+
+    fun skipJamToNext() {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.skipJamToNext(roomId)
+                .onFailure { reportFailure(it, "Không thể chuyển bài") }
+        }
+    }
+
+    /** Phát / tạm dừng cho cả phòng (nối vào onTogglePlay của LiveJamPanel). */
+    fun toggleJamPlayback() {
+        val room = _activeLiveJamRoom.value ?: return
+        viewModelScope.launch {
+            collabRepository.setLiveJamPlaying(room.roomId, !room.isPlaying)
+                .onFailure { reportFailure(it, "Không thể điều khiển phát nhạc") }
+        }
+    }
+
+    /** Tua cho cả phòng. */
+    fun seekJam(positionMs: Long) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.seekLiveJam(roomId, positionMs)
+                .onFailure { reportFailure(it, "Không thể tua bài") }
+        }
     }
 
     fun leaveLiveJam() {
@@ -384,6 +596,48 @@ internal class SocialViewModel @Inject constructor(
         _activeLiveJamRoom.value = null
         if (roomId != null) {
             viewModelScope.launch { collabRepository.leaveLiveJamRoom(roomId) }
+        }
+    }
+
+    // --- PLAYLIST CỘNG TÁC ---
+    val collabPlaylists: StateFlow<List<CollaborativePlaylist>> = collabRepository.observeCollaborativePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun inviteCollaborator(playlistId: String, friendUid: String) {
+        viewModelScope.launch {
+            collabRepository.setCollaboratorRole(playlistId, friendUid, CollaboratorRole.EDITOR)
+                .onSuccess { _messages.tryEmit("Đã mời cộng tác") }
+                .onFailure { reportFailure(it, "Không thể mời cộng tác") }
+        }
+    }
+
+    fun setCollaboratorRole(playlistId: String, uid: String, role: CollaboratorRole) {
+        viewModelScope.launch {
+            collabRepository.setCollaboratorRole(playlistId, uid, role)
+                .onSuccess { _messages.tryEmit("Đã đổi quyền thành \"${role.label}\"") }
+                .onFailure { reportFailure(it, "Không thể đổi quyền") }
+        }
+    }
+
+    fun removeCollaborator(playlistId: String, uid: String) {
+        viewModelScope.launch {
+            collabRepository.removeCollaborator(playlistId, uid)
+                .onFailure { reportFailure(it, "Không thể xóa cộng tác viên") }
+        }
+    }
+
+    fun addTrackToCollabPlaylist(playlistId: String, songId: String) {
+        viewModelScope.launch {
+            collabRepository.addTrackToCollaborativePlaylist(playlistId, songId)
+                .onSuccess { _messages.tryEmit("Đã thêm vào playlist chung") }
+                .onFailure { reportFailure(it, "Không thể thêm bài hát") }
+        }
+    }
+
+    fun removeTrackFromCollabPlaylist(playlistId: String, songId: String) {
+        viewModelScope.launch {
+            collabRepository.removeTrackFromCollaborativePlaylist(playlistId, songId)
+                .onFailure { reportFailure(it, "Không thể xóa bài hát") }
         }
     }
 }

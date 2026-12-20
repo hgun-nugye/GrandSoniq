@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -208,8 +210,15 @@ private fun BlendResult(
             )
         }
         Text(
+            getBlendMatchLabel(blend.matchPercent),
+            color = BlendAccent.copy(alpha = 0.9f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+        )
+        Text(
             "Hai gu nghe, một playlist cập nhật mỗi ngày.",
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 2.dp),
             color = BlendMuted,
             fontSize = 13.sp
         )
@@ -325,7 +334,7 @@ private fun BlendUnavailable(
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x1FFFFFFF)),
                 contentAlignment = Alignment.Center
-            ) { Text("🔒", fontSize = 13.sp) }
+            ) { androidx.compose.material3.Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp)) }
             Text(
                 "CHƯA THỂ TẠO",
                 color = Color(0xFFB9A8F0),
@@ -370,7 +379,13 @@ private fun BlendUnavailable(
                 .background(BlendPanelColor),
             contentAlignment = Alignment.Center
         ) {
-            Text("🔒  Tạo Blend", color = BlendMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                androidx.compose.material3.Icon(Icons.Outlined.Lock, contentDescription = null, tint = BlendMuted, modifier = Modifier.size(18.dp))
+                Text("Tạo Blend", color = BlendMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Box(
             Modifier

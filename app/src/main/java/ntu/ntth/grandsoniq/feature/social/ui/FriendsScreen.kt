@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -9,9 +10,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
+import java.text.Normalizer
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,16 +41,33 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,52 +86,45 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.feature.auth.ui.profileRecentSection
-import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
-import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
-import ntu.ntth.grandsoniq.feature.social.viewmodel.ViewedFriendProfile
-import coil.compose.AsyncImage
-import java.text.Normalizer
-import java.util.Locale
-import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.BrowseChip
 import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
-import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeaderAction
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
-import ntu.ntth.grandsoniq.core.ui.MainTab
-import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
-import ntu.ntth.grandsoniq.core.ui.browseBackdrop
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
-import ntu.ntth.grandsoniq.feature.social.data.DEFAULT_MEMBER_AVATAR_URI
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.feature.auth.ui.profileRecentSection
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
+import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
+import ntu.ntth.grandsoniq.feature.social.viewmodel.ViewedFriendProfile
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
-import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+
+private val Diacritics = Regex("\\p{M}+")
 
 private val Background = BrowseDesign.Background
 private val Panel = BrowseDesign.Surface1
@@ -114,9 +133,8 @@ private val Accent = BrowseDesign.Lime
 private val Foreground = Color.White
 private val Muted = BrowseDesign.Muted
 private val SidePadding = 20.dp
-private val Diacritics = Regex("\\p{M}+")
 
-private enum class FriendsPage { Overview, Add, Profile, Privacy }
+private enum class FriendsPage { Overview, Search, Notifications, Profile, Privacy, MusicDna }
 private enum class RelationshipFilter { Friends, Following, Followers }
 
 @Composable
@@ -136,29 +154,35 @@ internal fun FriendsScreen(
     val isPrivateListening by viewModel.isPrivateListening.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(if (profileUid == null) FriendsPage.Overview else FriendsPage.Profile) }
     var friendId by rememberSaveable { mutableStateOf(profileUid) }
-    var listQuery by rememberSaveable { mutableStateOf("") }
     var peopleQuery by rememberSaveable { mutableStateOf("") }
-    var showFollowBacks by rememberSaveable { mutableStateOf(false) }
     val overviewScroll = rememberLazyListState()
+    var showBlendList by rememberSaveable { mutableStateOf(false) }
+    var showCollab by rememberSaveable { mutableStateOf(false) }
+    var blendPreselect by rememberSaveable { mutableStateOf<String?>(null) }
     val blendTarget by viewModel.blendTargetFriend.collectAsStateWithLifecycle()
     val blendSession by viewModel.blendSession.collectAsStateWithLifecycle()
+    val blendSongs by viewModel.blendSongs.collectAsStateWithLifecycle()
     val blendError by viewModel.blendError.collectAsStateWithLifecycle()
     val blendMyListenedCount by viewModel.blendMyListenedCount.collectAsStateWithLifecycle()
     val liveJamRoom by viewModel.activeLiveJamRoom.collectAsStateWithLifecycle()
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val resources = LocalResources.current
+
+    // Quick profile sheet & confirmation dialogs
+    var quickProfileFriend by remember { mutableStateOf<FriendProfile?>(null) }
+    var confirmListenAlongFriend by remember { mutableStateOf<FriendProfile?>(null) }
+    var showCreateJamSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > 0) {
             page = FriendsPage.Overview
-            showFollowBacks = false
             overviewScroll.animateScrollToItem(0)
         }
     }
@@ -181,7 +205,8 @@ internal fun FriendsScreen(
         navigation.AnimatedContent(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxSize().clipToBounds(),
             transitionSpec = {
-                if (initialState.first == FriendsPage.Add || targetState.first == FriendsPage.Add) {
+                if (initialState.first == FriendsPage.Search || targetState.first == FriendsPage.Search ||
+                    initialState.first == FriendsPage.Notifications || targetState.first == FriendsPage.Notifications) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
                     val direction = if (targetState.first > initialState.first) {
@@ -210,18 +235,28 @@ internal fun FriendsScreen(
                         isPrivateListening = isPrivateListening,
                         onTogglePrivateListening = viewModel::togglePrivateListening,
                         onSendReaction = viewModel::sendReaction,
-                        onListenTogether = viewModel::listenTogether,
+                        onListenTogether = { friend ->
+                            if (friend.isJamming && friend.jamRoomId != null) {
+                                viewModel.joinLiveJamByCode(friend.jamRoomId, context)
+                            } else {
+                                confirmListenAlongFriend = friend
+                            }
+                        },
+                        onOpenQuickProfile = { friend -> quickProfileFriend = friend },
                         userAvatarUrl = userAvatarUrl,
                         onAvatarClick = onAvatarClick,
                         weeklyDna = weeklyDna,
                         scrollState = overviewScroll,
-                        query = listQuery,
-                        onQuery = { listQuery = it },
-                        onAdd = {
+                        myName = viewModel.myDisplayName,
+                        onSearch = {
                             if (page == FriendsPage.Overview) {
                                 peopleQuery = ""
-                                showFollowBacks = false
-                                page = FriendsPage.Add
+                                page = FriendsPage.Search
+                            }
+                        },
+                        onNotifications = {
+                            if (page == FriendsPage.Overview) {
+                                page = FriendsPage.Notifications
                             }
                         },
                         onProfile = { selectedId ->
@@ -234,34 +269,47 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = viewModel::createLiveJam,
+                        onOpenMusicDna = {
+                            if (page == FriendsPage.Overview) {
+                                viewModel.refreshWeeklyDna()
+                                page = FriendsPage.MusicDna
+                            }
+                        },
+                        onCreateLiveJam = { showCreateJamSheet = true },
                         onJoinRandomLiveJam = { viewModel.joinRandomLiveJam(context) },
                         onJoinLiveJamByCode = { code -> viewModel.joinLiveJamByCode(code, context) },
-                        onOpenBlend = {
-                            val target = people.firstOrNull { it.id in connections.friends }
-                                ?: people.firstOrNull()
-                            if (target != null) {
-                                viewModel.openBlendWith(target, context)
-                            } else {
-                                android.widget.Toast.makeText(
-                                    context, "Chưa có ai để tạo Blend", android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                        onOpenBlend = { blendPreselect = null; showBlendList = true },
+                        onOpenCollab = { showCollab = true }
                     )
                     FriendsPage.Privacy -> PrivateListeningScreen(
                         isPrivate = isPrivateListening,
                         onToggle = viewModel::togglePrivateListening,
                         onBack = onBack
                     )
-                    FriendsPage.Add -> AddFriends(
+                    FriendsPage.MusicDna -> Column(Modifier.fillMaxSize()) {
+                        FriendSubHeader("Music DNA", onBack)
+                        MusicDnaScreen(weeklyDna)
+                    }
+                    FriendsPage.Search -> SearchPeoplePage(
                         viewModel = viewModel,
                         connections = connections,
-                        showFollowBacks = showFollowBacks,
-                        onTabSelected = { showFollowBacks = it },
                         query = peopleQuery,
                         onQuery = { peopleQuery = it },
                         onBack = onBack,
+                        onProfile = { selectedId ->
+                            friendId = selectedId
+                            page = FriendsPage.Profile
+                        },
+                        people = people
+                    )
+                    FriendsPage.Notifications -> FollowNotificationsPage(
+                        viewModel = viewModel,
+                        connections = connections,
+                        onBack = onBack,
+                        onProfile = { selectedId ->
+                            friendId = selectedId
+                            page = FriendsPage.Profile
+                        },
                         people = people
                     )
                     FriendsPage.Profile -> {
@@ -288,7 +336,9 @@ internal fun FriendsScreen(
                             onPlayRecentSong = { song ->
                                 onPlayRecentSong(song, viewedProfile?.overview?.recentSongs.orEmpty())
                             },
-                            onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
+                            onStartBlend = {
+                                selectedPerson?.let { blendPreselect = it.id; showBlendList = true }
+                            },
                             onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
                         )
                     }
@@ -296,32 +346,131 @@ internal fun FriendsScreen(
             }
         }
     }
+
+    // Modal Hồ sơ nhanh khi chạm vào hàng bạn bè
+    quickProfileFriend?.let { friend ->
+        FriendQuickProfileSheet(
+            friend = friend,
+            onDismiss = { quickProfileFriend = null },
+            onSendReaction = { emoji ->
+                viewModel.sendReaction(friend.id, emoji)
+                Toast.makeText(context, "Đã gửi $emoji tới ${friend.name}", Toast.LENGTH_SHORT).show()
+            },
+            onListenTogether = {
+                quickProfileFriend = null
+                if (friend.isJamming && friend.jamRoomId != null) {
+                    viewModel.joinLiveJamByCode(friend.jamRoomId, context)
+                } else {
+                    confirmListenAlongFriend = friend
+                }
+            }
+        )
+    }
+
+    // Modal xác nhận Gửi lời xin Nghe cùng
+    confirmListenAlongFriend?.let { friend ->
+        AlertDialog(
+            onDismissRequest = { confirmListenAlongFriend = null },
+            title = { Text("Xin nghe cùng ${friend.name}?") },
+            text = { Text("${friend.name} sẽ nhận được lời mời nghe cùng bài \"${friend.currentSongTitle.orEmpty()}\". Jam sẽ tự động tạo khi bạn ấy đồng ý.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmListenAlongFriend = null
+                    viewModel.startLiveJamWith(friend)
+                    Toast.makeText(context, "Đã gửi lời xin nghe cùng tới ${friend.name}", Toast.LENGTH_SHORT).show()
+                }) { Text("Gửi lời xin", color = Accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmListenAlongFriend = null }) { Text("Hủy", color = Foreground) }
+            },
+            containerColor = Color(0xFF231C30)
+        )
+    }
+
+    if (showBlendList) {
+        BlendListScreen(
+            people = people.filter { it.id in connections.friends || it.id == blendPreselect },
+            preselectedId = blendPreselect,
+            onDismiss = { showBlendList = false }
+        )
+    }
+
+    if (showCreateJamSheet) {
+        CreateLiveJamSheet(
+            onDismiss = { showCreateJamSheet = false },
+            onCreateRoom = { title, maxMembers, accessMode, hostOnly ->
+                showCreateJamSheet = false
+                viewModel.createLiveJamWithOptions(title, maxMembers, accessMode, hostOnly)
+            }
+        )
+    }
+
+    if (showCollab) {
+        val collabPlaylists by viewModel.collabPlaylists.collectAsStateWithLifecycle()
+        CollabPlaylistScreen(
+            playlists = collabPlaylists,
+            people = people,
+            friendIds = connections.friends,
+            myUid = viewModel.myUid,
+            onInvite = { id, uid -> viewModel.inviteCollaborator(id, uid) },
+            onSetRole = { id, uid, role -> viewModel.setCollaboratorRole(id, uid, role) },
+            onRemove = { id, uid -> viewModel.removeCollaborator(id, uid) },
+            onDismiss = { showCollab = false }
+        )
+    }
+
     // Hiển thị màn Blend khi người dùng bấm "Tạo Blend"
     blendTarget?.let { target ->
         BlendPanel(
             friend = target,
             myAvatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
             blend = blendSession,
-            tracks = blendSession?.toTracks(people).orEmpty(),
+            tracks = blendSongs
+                .map { BlendTrack(it.id, it.title, it.artist, it.coverUrl) }
+                .ifEmpty { blendSession?.toTracks(people).orEmpty() },
             errorMessage = blendError,
             myListenedCount = blendMyListenedCount,
             onPlay = {
+                viewModel.playBlend()
                 val songCount = blendSession?.blendedSongIds?.size ?: 0
-                android.widget.Toast.makeText(
+                Toast.makeText(
                     context,
                     resources.getString(R.string.social_blend_playing_toast, songCount, target.name),
-                    android.widget.Toast.LENGTH_SHORT
+                    Toast.LENGTH_SHORT
                 ).show()
                 viewModel.closeBlend()
             },
-            onSavePlaylist = {
-                // TODO: lưu Blend thành playlist khi có repository playlist
-                android.widget.Toast.makeText(
-                    context, "Tính năng lưu playlist sắp ra mắt", android.widget.Toast.LENGTH_SHORT
-                ).show()
-            },
+            onSavePlaylist = { viewModel.saveBlendAsPlaylist("Blend với ${target.name}") },
             onPickAnother = viewModel::closeBlend,
             onDismiss = viewModel::closeBlend
+        )
+    }
+
+    // Lời mời Live Jam từ bạn bè
+    val invites by viewModel.liveJamInvites.collectAsStateWithLifecycle()
+    val pendingInvite = invites.firstOrNull { invite ->
+        liveJamRoom == null &&
+            viewModel.myUid !in invite.room.memberIds &&
+            invite.room.memberIds.size < invite.room.maxMembers &&
+            System.currentTimeMillis() - invite.room.updatedAtMs < 6 * 60 * 60 * 1000L
+    }
+    pendingInvite?.let { invite ->
+        val inviterName = people.firstOrNull { it.id == invite.fromUid }?.name ?: "Một người bạn"
+        AlertDialog(
+            onDismissRequest = { viewModel.declineLiveJamInvite(invite.room.roomId) },
+            title = { Text("Lời mời Live Jam") },
+            text = { Text("$inviterName mời bạn vào phòng ${invite.room.roomId}") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.acceptLiveJamInvite(invite.room.roomId, context) }) {
+                    Text("Tham gia", color = Accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.declineLiveJamInvite(invite.room.roomId) }) {
+                    Text("Từ chối")
+                }
+            },
+            containerColor = Color(0xFF231C30)
         )
     }
 
@@ -348,10 +497,19 @@ internal fun FriendsScreen(
         LiveJamPanel(
             session = session,
             friends = friendList,
-            onInviteFriend = { share() },
+            onInviteFriend = viewModel::inviteToLiveJam,
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
-            onLeave = viewModel::leaveLiveJam
+            onLeave = viewModel::leaveLiveJam,
+            onTogglePlay = viewModel::toggleJamPlayback,
+            onSkipNext = viewModel::skipJamToNext,
+            onToggleGuestControl = viewModel::toggleGuestControl,
+            onToggleGuestInvite = viewModel::toggleGuestInvite,
+            onKickMember = viewModel::kickMemberFromJam,
+            onTransferHost = viewModel::transferHostJam,
+            onEndJamForEveryone = viewModel::endLiveJamForEveryone,
+            onRemoveFromQueue = viewModel::removeFromJamQueue,
+            onAddToQueue = viewModel::addToJamQueue
         )
     }
 }
@@ -365,269 +523,655 @@ private fun FriendsOverview(
     onTogglePrivateListening: (Boolean) -> Unit = {},
     onSendReaction: (String, String) -> Unit = { _, _ -> },
     onListenTogether: (FriendProfile) -> Unit = {},
-    weeklyDna: ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna = ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna(""),
+    onOpenQuickProfile: (FriendProfile) -> Unit = {},
+    weeklyDna: WeeklyMusicDna = WeeklyMusicDna(""),
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
     scrollState: LazyListState = rememberLazyListState(),
-    query: String,
-    onQuery: (String) -> Unit,
-    onAdd: () -> Unit,
+    myName: String = "",
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
     onProfile: (String) -> Unit,
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
+    onOpenMusicDna: () -> Unit = {},
     onCreateLiveJam: () -> Unit = {},
     onJoinRandomLiveJam: () -> Unit = {},
     onJoinLiveJamByCode: (String) -> Unit = {},
-    onOpenBlend: () -> Unit = {}
+    onOpenBlend: () -> Unit = {},
+    onOpenCollab: () -> Unit = {}
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(RelationshipFilter.Friends) }
+    var showInactiveExpand by rememberSaveable { mutableStateOf(false) }
 
     val tabs = listOf(
         Triple(RelationshipFilter.Friends, stringResource(R.string.social_tab_friends), connections.friends.size),
         Triple(RelationshipFilter.Following, stringResource(R.string.social_tab_following), connections.following.size),
         Triple(RelationshipFilter.Followers, stringResource(R.string.social_tab_followers), connections.followers.size)
     )
-    val keyword = searchKey(query)
     val targetIds = when (selectedFilter) {
         RelationshipFilter.Friends -> connections.friends
         RelationshipFilter.Following -> connections.following
         RelationshipFilter.Followers -> connections.followers
     }
-    val filteredList = people.filter { it.id in targetIds && searchKey(it.name).contains(keyword) }
-    val isFriendsHome = selectedFilter == RelationshipFilter.Friends && keyword.isEmpty()
-    val displayList = if (isFriendsHome) filteredList.filter { it.isNowPlaying } else filteredList
+    val filteredList = people.filter { it.id in targetIds }
+    val isFriendsHome = selectedFilter == RelationshipFilter.Friends
+
+    // Phân loại bạn bè đang nghe/hoạt động và bạn bè không hoạt động
+    val activeFriends = filteredList.filter { it.isNowPlaying || it.isJamming }
+    val inactiveFriends = filteredList.filterNot { it.isNowPlaying || it.isJamming }
+    val jammingFriends = filteredList.filter { it.isJamming }
+
+    val notificationCount = connections.followBackSuggestions.size
     val trendingSuggestions = people
         .filter { it.id !in connections.following && it.id !in connections.friends }
         .sortedByDescending { it.trendingScore }
-    var showDna by rememberSaveable { mutableStateOf(false) }
 
     GrandSoniqTabLayout(
         header = {
             GrandSoniqHeader(
-                title = stringResource(R.string.nav_friends),
+                title = myName.ifBlank { stringResource(R.string.nav_friends) },
                 avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
                 onAvatarClick = onAvatarClick,
                 browseStyle = true,
+                isPrivateListening = isPrivateListening,
                 trailingContent = {
-                    GrandSoniqHeaderAction(onAdd, browseStyle = true) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.PersonAdd,
-                            contentDescription = stringResource(R.string.friends_add),
-                            tint = HomeDesign.Text,
-                            modifier = Modifier.size(24.dp)
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(onClick = onOpenPrivacy) {
+                            Icon(
+                                Icons.Outlined.Security,
+                                contentDescription = "Cài đặt chia sẻ & Riêng tư",
+                                tint = if (isPrivateListening) Accent else HomeDesign.Text,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Box {
+                            GrandSoniqHeaderAction(onNotifications, browseStyle = true) {
+                                Icon(
+                                    Icons.Outlined.NotificationsNone,
+                                    contentDescription = "Thông báo",
+                                    tint = HomeDesign.Text,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            if (notificationCount > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Accent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (notificationCount > 9) "9+" else notificationCount.toString(),
+                                        color = Background,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             )
         }
     ) { headerHeight ->
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier.fillMaxSize().homeScrollBlur(),
-            contentPadding = PaddingValues(top = headerHeight, bottom = HomeDesign.DockContentPadding)
-        ) {
-            item {
-                FriendsSearch(
-                    query, onQuery, stringResource(R.string.social_search_community),
-                    Modifier.padding(horizontal = SidePadding).padding(top = 4.dp)
-                )
-            }
-            item {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(tabs, key = { it.first.name }) { (filter, label, count) ->
-                        BrowseChip(label, selectedFilter == filter) { selectedFilter = filter }
-                    }
-                }
-            }
-            item {
-                if (isFriendsHome) {
-                    SectionHeaderRow(
-                        title = "Đang nghe",
-                        action = "${displayList.size} đang nghe",
-                        onAction = null,
-                        modifier = Modifier.padding(horizontal = SidePadding).padding(top = 8.dp, bottom = 12.dp)
-                    )
-                } else {
-                    val sectionTitle = stringResource(
-                        when (selectedFilter) {
-                            RelationshipFilter.Friends -> R.string.social_section_active_friends
-                            RelationshipFilter.Following -> R.string.social_section_following
-                            RelationshipFilter.Followers -> R.string.social_section_followers
-                        }
-                    )
-                    FriendSectionTitle(
-                        sectionTitle,
-                        Modifier.padding(start = SidePadding, top = 24.dp, bottom = 10.dp).heightIn(min = 44.dp)
-                    )
-                }
-            }
-            if (displayList.isEmpty()) {
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = scrollState,
+                modifier = Modifier.fillMaxSize().homeScrollBlur(),
+                contentPadding = PaddingValues(top = headerHeight, bottom = HomeDesign.DockContentPadding + 40.dp)
+            ) {
                 item {
-                    if (isFriendsHome) {
-                        FriendsMessage(
-                            "Chưa có bạn bè nào đang nghe",
-                            Modifier.padding(horizontal = SidePadding, vertical = 4.dp)
-                        )
-                    } else {
-                        BrowseEmptyState(
-                            stringResource(R.string.social_empty_section), GrandSoniqIcons.PersonOutline,
-                            Modifier.padding(horizontal = SidePadding)
-                        )
-                    }
-                }
-            }
-            itemsIndexed(displayList, key = { _, person -> person.id }) { index, person ->
-                val isFriend = person.id in connections.friends
-                Column(Modifier.padding(horizontal = SidePadding)) {
-                    if (selectedFilter == RelationshipFilter.Friends) {
-                        ActiveFriendCard(
-                            person = person,
-                            isFriend = isFriend,
-                            onOpenProfile = { onProfile(person.id) },
-                            onReaction = { emoji -> onSendReaction(person.id, emoji) },
-                            onListenTogether = { onListenTogether(person) }
-                        )
-                    } else {
-                        val subtitle = stringResource(
-                            R.string.social_followers_compact,
-                            formatCompact(person.followerCount.toLong())
-                        )
-                        FriendRow(
-                            person,
-                            modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
-                            subtitle = subtitle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .padding(start = 16.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Panel)
+                                .border(1.dp, Border, CircleShape)
+                                .clickable(role = Role.Button, onClick = onSearch),
+                            contentAlignment = Alignment.Center
                         ) {
-                            if (selectedFilter == RelationshipFilter.Followers && !isFriend) {
-                                FollowActionButton(person.id, connections, onToggleFollow)
-                            } else {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.ChevronRight,
-                                    contentDescription = null,
-                                    tint = Muted,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Icon(
+                                GrandSoniqIcons.Search,
+                                contentDescription = stringResource(R.string.friends_search_people),
+                                tint = Foreground,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(tabs, key = { it.first.name }) { (filter, label, _) ->
+                                BrowseChip(label, selectedFilter == filter) { selectedFilter = filter }
                             }
                         }
-                        if (index < displayList.lastIndex) FriendDivider()
                     }
                 }
-            }
-            if (isFriendsHome) {
-                val offlineFriends = filteredList.filter { !it.isNowPlaying }
-                if (offlineFriends.isNotEmpty()) {
+
+                // Banner Khuyến khích Bật chia sẻ trạng thái nếu đang ở chế độ Riêng tư
+                if (isFriendsHome && isPrivateListening) {
                     item {
-                        SectionHeaderRow(
-                            title = "Tất cả bạn bè",
-                            action = "${offlineFriends.size} bạn",
-                            onAction = null,
-                            modifier = Modifier.padding(horizontal = SidePadding).padding(top = 22.dp, bottom = 4.dp)
+                        PrivateListeningBanner(
+                            isPrivate = isPrivateListening,
+                            onClick = onOpenPrivacy
                         )
                     }
-                    itemsIndexed(offlineFriends, key = { _, person -> "offline-${person.id}" }) { index, person ->
-                        Column(Modifier.padding(horizontal = SidePadding)) {
-                            val minutes = person.lastListenedMinutesAgo
-                            val subtitle = if (minutes != null) {
-                                stringResource(R.string.social_card_active_minutes_ago, minutes)
-                            } else {
-                                stringResource(
-                                    R.string.social_followers_compact,
-                                    formatCompact(person.followerCount.toLong())
-                                )
+                }
+
+                // Dải Bạn bè đang Jam (Jam Carousel - Mục 4.1 đặc tả)
+                if (isFriendsHome && jammingFriends.isNotEmpty()) {
+                    item {
+                        JamFriendsCarousel(
+                            jammingFriends = jammingFriends,
+                            onJoinJam = { friend ->
+                                friend.jamRoomId?.let { code -> onJoinLiveJamByCode(code) }
+                            },
+                            modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                if (isFriendsHome) {
+                    item {
+                        ListeningNowBox(
+                            listeners = activeFriends,
+                            connections = connections,
+                            onProfile = onOpenQuickProfile,
+                            onSendReaction = onSendReaction,
+                            onListenTogether = onListenTogether,
+                            modifier = Modifier.padding(horizontal = SidePadding).padding(top = 4.dp, bottom = 6.dp)
+                        )
+                    }
+                } else {
+                    item {
+                        val sectionTitle = stringResource(
+                            when (selectedFilter) {
+                                RelationshipFilter.Friends -> R.string.social_section_active_friends
+                                RelationshipFilter.Following -> R.string.social_section_following
+                                RelationshipFilter.Followers -> R.string.social_section_followers
                             }
+                        )
+                        FriendSectionTitle(
+                            sectionTitle,
+                            Modifier.padding(start = SidePadding, top = 24.dp, bottom = 10.dp).heightIn(min = 44.dp)
+                        )
+                    }
+                    if (filteredList.isEmpty()) {
+                        item {
+                            BrowseEmptyState(
+                                stringResource(R.string.social_empty_section), GrandSoniqIcons.PersonOutline,
+                                Modifier.padding(horizontal = SidePadding)
+                            )
+                        }
+                    }
+                    itemsIndexed(filteredList, key = { _, person -> person.id }) { index, person ->
+                        val isFriend = person.id in connections.friends
+                        Column(Modifier.padding(horizontal = SidePadding)) {
+                            val subtitle = stringResource(
+                                R.string.social_followers_compact,
+                                formatCompact(person.followerCount.toLong())
+                            )
                             FriendRow(
                                 person,
                                 modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
                                 subtitle = subtitle
                             ) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.ChevronRight,
-                                    contentDescription = null,
-                                    tint = Muted,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                if (selectedFilter == RelationshipFilter.Followers && !isFriend) {
+                                    FollowActionButton(person.id, connections, onToggleFollow)
+                                } else {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
-                            if (index < offlineFriends.lastIndex) FriendDivider()
+                            if (index < filteredList.lastIndex) FriendDivider()
                         }
                     }
                 }
-                item {
-                    LiveJamPromoCard(
-                        onCreate = onCreateLiveJam,
-                        onJoinRandom = onJoinRandomLiveJam,
-                        onJoinByCode = onJoinLiveJamByCode,
-                        modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
-                    )
-                }
-                if (trendingSuggestions.isNotEmpty()) {
+
+                if (isFriendsHome) {
                     item {
-                        SectionHeaderRow(
-                            title = "Gợi ý kết bạn",
-                            action = "Xem tất cả",
-                            onAction = onAdd,
-                            modifier = Modifier.padding(horizontal = SidePadding).padding(top = 22.dp, bottom = 8.dp)
+                        LiveJamPromoCard(
+                            onCreate = onCreateLiveJam,
+                            onJoinRandom = onJoinRandomLiveJam,
+                            onJoinByCode = onJoinLiveJamByCode,
+                            modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
                         )
                     }
-                    item {
-                        val suggestion = trendingSuggestions.first()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = SidePadding)
-                                .clickable(role = Role.Button) { onProfile(suggestion.id) }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FriendAvatar(suggestion.avatarUrl, 44.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                FriendName(suggestion.name)
-                                FriendsMessage(
-                                    if (suggestion.mutualFriends > 0) "Có ${suggestion.mutualFriends} bạn chung"
-                                    else stringResource(R.string.social_recently_joined)
-                                )
-                            }
-                            Box(
+                    if (trendingSuggestions.isNotEmpty()) {
+                        item {
+                            SectionHeaderRow(
+                                title = "Gợi ý",
+                                action = "Xem tất cả",
+                                onAction = onSearch,
+                                modifier = Modifier.padding(horizontal = SidePadding).padding(top = 22.dp, bottom = 8.dp)
+                            )
+                        }
+                        item {
+                            val suggestion = trendingSuggestions.first()
+                            Row(
                                 Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Panel)
-                                    .clickable(role = Role.Button) { onToggleFollow(suggestion.id) }
-                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = SidePadding)
+                                    .clickable(role = Role.Button) { onProfile(suggestion.id) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("Kết bạn", color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                FriendAvatar(suggestion.avatarUrl, 44.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    FriendName(suggestion.name)
+                                    FriendsMessage(
+                                        if (suggestion.mutualFriends > 0) "Có ${suggestion.mutualFriends} bạn chung"
+                                        else stringResource(R.string.social_recently_joined)
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Panel)
+                                        .clickable(role = Role.Button) { onToggleFollow(suggestion.id) }
+                                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                                ) {
+                                    Text("Theo dõi", color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = SidePadding).padding(top = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShortcutCard("Blend", "Trộn gu cùng bạn", onOpenBlend, Modifier.weight(1f))
-                        ShortcutCard("Music DNA", "Tổng kết tuần", { showDna = !showDna }, Modifier.weight(1f))
-                    }
-                }
-                if (showDna) {
                     item {
-                        MusicDnaCard(
-                            dna = weeklyDna,
-                            modifier = Modifier.padding(horizontal = SidePadding, vertical = 10.dp)
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = SidePadding).padding(top = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ShortcutCard("Blend", "Trộn gu cùng bạn", onOpenBlend, Modifier.weight(1f))
+                            ShortcutCard("Music DNA", "Tổng kết tuần", onOpenMusicDna, Modifier.weight(1f))
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = SidePadding).padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ShortcutCard("Playlist chung", "Cùng thêm bài", onOpenCollab, Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
-                item {
-                    PrivateListeningBanner(
-                        isPrivate = isPrivateListening,
-                        onClick = onOpenPrivacy
+            }
+        }
+    }
+}
+
+/** Dải bạn bè đang Jam (Jam Carousel - Mục 4.1). */
+@Composable
+private fun JamFriendsCarousel(
+    jammingFriends: List<FriendProfile>,
+    onJoinJam: (FriendProfile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FriendSectionTitle("Đang Live Jam 🎧")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(jammingFriends, key = { it.id }) { friend ->
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF3B2A5E), Color(0xFF221A33))))
+                        .border(1.dp, Accent, RoundedCornerShape(18.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FriendAvatar(friend.avatarUrl, 42.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(friend.name, color = Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(friend.currentSongTitle.orEmpty().ifBlank { "Live Jam" }, color = Color(0xFFD3CBE8), fontSize = 12.sp, maxLines = 1)
+                        Text("${friend.jamMemberCount ?: 3}/6 người", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Accent)
+                            .clickable { onJoinJam(friend) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Tham gia", color = Background, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Thanh trạng thái ghim dưới cùng của bạn (Mục 4.1). */
+@Composable
+private fun UserStatusBarPinned(
+    isPrivate: Boolean,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier
+            .padding(horizontal = SidePadding)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF231C30))
+            .border(1.dp, Color(0xFF3A304D), RoundedCornerShape(50))
+            .clickable(onClick = onOpenSettings)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (isPrivate) Color.Gray else Accent))
+                Text(
+                    if (isPrivate) "Đang ẩn (Phiên nghe riêng tư)" else "Bạn bè đang thấy bạn trực tuyến",
+                    color = Foreground,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Text("Cài đặt ›", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ListeningNowBox(
+    listeners: List<FriendProfile>,
+    connections: FriendConnections,
+    onProfile: (FriendProfile) -> Unit,
+    onSendReaction: (String, String) -> Unit,
+    onListenTogether: (FriendProfile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Panel)
+            .border(1.dp, Border, RoundedCornerShape(22.dp))
+            .padding(top = 14.dp, bottom = 10.dp, start = 12.dp, end = 12.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Accent))
+            Text(
+                "Đang nghe",
+                modifier = Modifier.weight(1f),
+                color = Foreground,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "${listeners.size} người",
+                color = Muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        if (listeners.isEmpty()) {
+            FriendsMessage(
+                "Chưa có bạn bè nào đang nghe bài hát",
+                Modifier.padding(horizontal = 4.dp, vertical = 14.dp)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(listeners, key = { it.id }) { person ->
+                    ActiveFriendCard(
+                        person = person,
+                        isFriend = person.id in connections.friends,
+                        onOpenProfile = { onProfile(person) },
+                        onReaction = { emoji -> onSendReaction(person.id, emoji) },
+                        onListenTogether = { onListenTogether(person) },
+                        containerColor = Background.copy(alpha = 0.55f)
                     )
                 }
             }
+        }
+    }
+}
+
+/** Thẻ Bạn bè đang hoạt động với Nút Reaction 1-chạm & Nút Nghe cùng (Mục 4.2). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ActiveFriendCard(
+    person: FriendProfile,
+    isFriend: Boolean,
+    onOpenProfile: () -> Unit,
+    onReaction: (String) -> Unit,
+    onListenTogether: () -> Unit,
+    containerColor: Color
+) {
+    val context = LocalContext.current
+    var showEmojiTray by remember { mutableStateOf(false) }
+    var sentEmoji by remember { mutableStateOf<String?>(null) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(containerColor)
+            .clickable { onOpenProfile() }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Avatar + Chấm Online
+        Box(contentAlignment = Alignment.BottomEnd) {
+            FriendAvatar(person.avatarUrl, 44.dp)
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(if (person.isJamming) Accent else Color(0xFF4CAF50))
+                    .border(1.5.dp, containerColor, CircleShape)
+            )
+        }
+
+        // Khối chữ
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(person.name, color = Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                person.currentSongTitle.orEmpty().ifBlank { "Đang phát nhạc" } +
+                    if (!person.currentSongArtist.isNullOrBlank()) " · ${person.currentSongArtist}" else "",
+                color = Foreground.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (person.isJamming) "Đang Jam (${person.jamMemberCount ?: 3}/6)" else "Vừa bắt đầu",
+                color = if (person.isJamming) Accent else Muted,
+                fontSize = 11.sp
+            )
+        }
+
+        // Ảnh bìa nhỏ kèm sóng âm
+        if (!person.currentSongCover.isNullOrBlank()) {
+            Box(contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = person.currentSongCover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp))
+                )
+                WaveformBars(color = Color.White.copy(alpha = 0.8f))
+            }
+        }
+
+        // Nút Reaction 1-chạm (Chạm nhanh gửi ❤️, Nhấn giữ mở khay 6 emoji)
+        Box {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2E263E))
+                    .combinedClickable(
+                        onClick = {
+                            sentEmoji = "❤️"
+                            onReaction("❤️")
+                            Toast.makeText(context, "Đã gửi ❤️", Toast.LENGTH_SHORT).show()
+                        },
+                        onLongClick = { showEmojiTray = true }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(sentEmoji ?: "❤️", fontSize = 16.sp)
+            }
+
+            DropdownMenu(
+                expanded = showEmojiTray,
+                onDismissRequest = { showEmojiTray = false },
+                modifier = Modifier.background(Color(0xFF282038))
+            ) {
+                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("❤️", "🔥", "👏", "😂", "😮", "😢").forEach { emoji ->
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF382D4F))
+                                .clickable {
+                                    sentEmoji = emoji
+                                    onReaction(emoji)
+                                    showEmojiTray = false
+                                    Toast.makeText(context, "Đã gửi $emoji", Toast.LENGTH_SHORT).show()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(emoji, fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nút Nghe cùng / Tham gia
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Accent)
+                .clickable { onListenTogether() }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                if (person.isJamming) "Tham gia" else "Nghe cùng",
+                color = Background,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/** Hồ sơ nhanh khi chạm vào một hàng bạn bè (Mục 4.3). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FriendQuickProfileSheet(
+    friend: FriendProfile,
+    onDismiss: () -> Unit,
+    onSendReaction: (String) -> Unit,
+    onListenTogether: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1E1729)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Ảnh bìa lớn bài đang nghe
+            Box(
+                Modifier
+                    .size(140.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF5A3F7A), Color(0xFF2A2038)))),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!friend.currentSongCover.isNullOrBlank()) {
+                    AsyncImage(
+                        model = friend.currentSongCover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Accent, modifier = Modifier.size(48.dp))
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(friend.name, color = Foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    friend.currentSongTitle.orEmpty().ifBlank { "Chưa phát bài nào" },
+                    color = Foreground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (!friend.currentSongArtist.isNullOrBlank()) {
+                    Text(friend.currentSongArtist, color = Muted, fontSize = 13.sp)
+                }
+            }
+
+            // Dải 6 Emoji phản hồi nhanh
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("❤️", "🔥", "👏", "😂", "😮", "😢").forEach { emoji ->
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF2B223A))
+                            .clickable { onSendReaction(emoji) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(emoji, fontSize = 20.sp)
+                    }
+                }
+            }
+
+            // Nút Nghe cùng lớn
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Accent)
+                    .clickable { onListenTogether() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Nghe cùng bài hát này", color = Background, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
@@ -678,78 +1222,114 @@ private fun LiveJamPromoCard(
     var showCodeDialog by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     if (showCodeDialog) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { showCodeDialog = false },
-            title = { Text("Nhập mã phòng") },
+            title = { Text("Nhập mã phòng", color = Foreground) },
             text = {
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
                     singleLine = true,
-                    placeholder = { Text("Dán mã hoặc liên kết phòng") }
+                    placeholder = { Text("Dán mã hoặc liên kết phòng", color = Muted) }
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     enabled = code.isNotBlank(),
                     onClick = {
                         onJoinByCode(code)
                         showCodeDialog = false
                         code = ""
                     }
-                ) { Text("Vào phòng") }
+                ) { Text("Vào phòng", color = Accent, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showCodeDialog = false }) { Text("Hủy") }
-            }
+                TextButton(onClick = { showCodeDialog = false }) { Text("Hủy", color = Foreground) }
+            },
+            containerColor = Color(0xFF231C30)
         )
     }
+    val cardShape = RoundedCornerShape(24.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF2B2542), Color(0xFF1E1A2E))))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(cardShape)
+            .background(Brush.linearGradient(listOf(Color(0xFF44357A), Color(0xFF241D3D), Color(0xFF17141F))))
+            .border(1.dp, Color(0x26FFFFFF), cardShape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            WaveformBars(color = Color(0xFFB9A8F0))
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(Color(0x26FFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                WaveformBars(color = Color(0xFFD9CCFF))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.social_live_jam), color = Foreground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Tạo phòng rồi chia sẻ mã cho bạn bè, tối đa 6 người", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(stringResource(R.string.social_live_jam), color = Foreground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Nghe nhạc cùng bạn bè theo thời gian thực", color = Color(0xFFC9C0E6), fontSize = 13.sp, lineHeight = 17.sp)
             }
             Box(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xFFD9CCFF))
-                    .clickable(role = Role.Button, onClick = onCreate)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .background(Color(0x26FFFFFF))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
-                Text("Tạo phòng", color = Color(0xFF1E1A2E), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Tối đa 6", color = Foreground, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JamSecondaryPill("🎲  Vào ngẫu nhiên", onJoinRandom, Modifier.weight(1f))
-            JamSecondaryPill("Nhập mã", { showCodeDialog = true }, Modifier.weight(1f))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFFD9CCFF))
+                .clickable(role = Role.Button, onClick = onCreate),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null, tint = Color(0xFF1E1A2E), modifier = Modifier.size(20.dp))
+                Text("Tạo phòng", color = Color(0xFF1E1A2E), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            JamSecondaryPill("Vào ngẫu nhiên", Icons.Outlined.Shuffle, onJoinRandom, Modifier.weight(1f))
+            JamSecondaryPill("Nhập mã", Icons.Outlined.Link, { showCodeDialog = true }, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun JamSecondaryPill(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun JamSecondaryPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(
         modifier
-            .height(42.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(50))
             .background(Color(0x1FFFFFFF))
+            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(50))
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = Foreground, modifier = Modifier.size(18.dp))
+            Text(label, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -998,102 +1578,65 @@ private fun FriendProfileContent(
 }
 
 @Composable
-private fun AddFriends(
+private fun PersonFollowRow(
+    person: FriendProfile,
+    connections: FriendConnections,
+    viewModel: SocialViewModel,
+    onProfile: (String) -> Unit
+) {
+    val baseStats = stringResource(
+        R.string.social_stats_follow_views,
+        formatCompact(person.followerCount.toLong()),
+        formatCompact(person.totalViews)
+    )
+    val subInfo = buildString {
+        append(baseStats)
+        if (person.mutualFriends > 0) {
+            append(stringResource(R.string.social_mutual_friends_suffix, person.mutualFriends))
+        }
+    }
+    FriendRow(
+        person,
+        modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
+        subtitle = subInfo
+    ) {
+        FollowActionButton(
+            personId = person.id,
+            connections = connections,
+            onToggleFollow = { viewModel.toggleFollow(it) }
+        )
+    }
+    FriendDivider()
+}
+
+/** Trang tìm kiếm: tìm tất cả mọi người, kể cả đã là bạn hay chưa. */
+@Composable
+private fun SearchPeoplePage(
     viewModel: SocialViewModel,
     connections: FriendConnections,
     people: List<FriendProfile>,
-    showFollowBacks: Boolean,
-    onTabSelected: (Boolean) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onProfile: (String) -> Unit
 ) {
-    FriendSubHeader(stringResource(R.string.social_discover_community), onBack)
-    Row(Modifier.fillMaxWidth().padding(horizontal = SidePadding).selectableGroup()) {
-        val tabs = listOf(
-            false to stringResource(R.string.social_tab_search),
-            true to stringResource(R.string.social_tab_follow_back_count, connections.followBackSuggestions.size)
-        )
-        tabs.forEach { (isFollowBackTab, label) ->
-            val selected = showFollowBacks == isFollowBackTab
-            Box(
-                Modifier.weight(1f).height(48.dp)
-                    .selectable(selected, role = Role.Tab, onClick = { onTabSelected(isFollowBackTab) }),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, color = if (selected) Accent else Muted, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-
+    FriendSubHeader(stringResource(R.string.social_tab_search), onBack)
     val keyword = searchKey(query)
-    val filterPeople = people.filter { person ->
-        if (showFollowBacks) person.id in connections.followBackSuggestions
-        else searchKey(person.name).contains(keyword)
-    }.sortedByDescending { it.trendingScore }
+    val results = people
+        .filter { searchKey(it.name).contains(keyword) }
+        .sortedByDescending { it.trendingScore }
     LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding, vertical = 12.dp)) {
-        if (!showFollowBacks) item {
-            FriendsSearch(query, onQuery, stringResource(R.string.friends_search_people))
-        }
-        if (filterPeople.isEmpty()) item { // <-- Sửa people thành filterPeople
+        item { FriendsSearch(query, onQuery, stringResource(R.string.friends_search_people)) }
+        if (results.isEmpty()) item {
             FriendsMessage(
-                stringResource(if (showFollowBacks) R.string.friends_empty_requests else R.string.friends_empty_people),
+                stringResource(R.string.friends_empty_people),
                 Modifier.padding(vertical = 16.dp)
             )
         }
-        items(filterPeople, key = { it.id }) { person -> // <-- Sửa people thành filterPeople
-            val baseStats = stringResource(
-                R.string.social_stats_follow_views,
-                formatCompact(person.followerCount.toLong()),
-                formatCompact(person.totalViews)
-            )
-            val subInfo = buildString {
-                append(baseStats)
-                if (person.mutualFriends > 0) {
-                    append(stringResource(R.string.social_mutual_friends_suffix, person.mutualFriends))
-                }
-            }
-            FriendRow(person, subtitle = subInfo) {
-                FollowActionButton(
-                    personId = person.id,
-                    connections = connections,
-                    onToggleFollow = { viewModel.toggleFollow(it) }
-                )
-            }
-            FriendDivider()
+        items(results, key = { it.id }) { person ->
+            PersonFollowRow(person, connections, viewModel, onProfile)
         }
     }
-}
-@Composable
-private fun FriendsSearch(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    BrowseSearchField(
-        value = query,
-        onValueChange = onQuery,
-        hint = hint,
-        modifier = modifier,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
-    )
-}
-
-@Composable
-private fun FriendSubHeader(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = SidePadding, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(GrandSoniqIcons.Back, stringResource(R.string.friends_back), tint = Foreground)
-        }
-        FriendSectionTitle(title)
-    }
-}
-
-@Composable
-internal fun FriendSectionTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title, modifier.semantics { heading() }, color = Foreground, fontSize = 22.sp,
-        lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold
-    )
 }
 
 @Composable
@@ -1101,266 +1644,190 @@ internal fun FriendRow(
     person: FriendProfile,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    trailing: @Composable () -> Unit = {}
+    trailingContent: @Composable () -> Unit
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 12.dp),
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        FriendAvatar(person.avatarUrl, 38.dp)
+        FriendAvatar(person.avatarUrl, 44.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FriendName(person.name)
-            if (subtitle != null) FriendsMessage(subtitle)
+            if (subtitle != null) {
+                FriendsMessage(subtitle)
+            } else if (person.currentSongTitle != null) {
+                FriendsMessage("${person.currentSongTitle} · ${person.currentSongArtist}")
+            }
         }
-        trailing()
+        trailingContent()
     }
 }
 
 @Composable
-internal fun FriendsMessage(message: String, modifier: Modifier = Modifier) {
-    Text(message, modifier, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+internal fun FriendAvatar(avatarUrl: String, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    AsyncImage(
+        model = avatarUrl,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.size(size).clip(CircleShape).background(Panel)
+    )
 }
 
 @Composable
-private fun FriendName(name: String) {
-    Text(name, color = Foreground, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
+internal fun FriendName(name: String, modifier: Modifier = Modifier) {
+    Text(
+        name,
+        modifier = modifier,
+        color = Foreground,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
-internal fun FriendAvatar(url: String, size: Dp, modifier: Modifier = Modifier) {
-    var fallbackToDefault by remember(url) { mutableStateOf(false) }
-    val cleanUrl = url.trim()
-    val effectiveUrl = if (fallbackToDefault || cleanUrl.isBlank()) {
-        DEFAULT_MEMBER_AVATAR_URI
-    } else {
-        cleanUrl
-    }
+internal fun FriendsMessage(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier,
+        color = Muted,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+internal fun FriendSectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.semantics { heading() },
+        color = Foreground,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+@Composable
+internal fun FriendDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Border))
+}
+
+@Composable
+internal fun PrivateListeningBanner(isPrivate: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Panel),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = GrandSoniqIcons.Person,
-            contentDescription = null,
-            tint = Muted,
-            modifier = Modifier.size(size * 0.54f)
-        )
-        AsyncImage(
-            model = effectiveUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onError = {
-                if (!fallbackToDefault && effectiveUrl != DEFAULT_MEMBER_AVATAR_URI) {
-                    fallbackToDefault = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-    }
-}
-
-@Composable
-private fun FriendDivider() {
-    HorizontalDivider(color = Border.copy(alpha = 0.4f))
-}
-
-private fun formatCompact(value: Long): String = when {
-    value < 1_000L -> value.toString()
-    value < 1_000_000L -> String.format(Locale.ROOT, "%.1fk", value / 1000.0).replace(".0k", "k")
-    else -> String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0).replace(".0M", "M")
-}
-internal fun searchKey(value: String): String =
-    Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
-        .replace(Diacritics, "").replace('đ', 'd')
-
-
-@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 760, locale = "vi")
-@Composable
-private fun FriendsScreenPreview() {
-    val samplePeople = listOf(
-        FriendProfile("thu-ha", "Thu Hà", "", lastListenedMinutesAgo = 20, followerCount = 320, totalViews = 1450),
-        FriendProfile("minh-anh", "Minh Anh", "", followerCount = 10300, totalViews = 85400)
-    )
-    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Box(Modifier.fillMaxSize().browseBackdrop()) {
-            PlayerDockLayout(
-                overlay = true,
-                content = {
-                    FriendsOverview(
-                        people = samplePeople,
-                        profileAvatar = "",
-                        connections = FriendConnections(
-                            following = setOf("thu-ha"),
-                            followers = setOf("thu-ha", "minh-anh")
-                        ),
-                        query = "",
-                        onQuery = {},
-                        onAdd = {},
-                        onProfile = {}
-                    )
-                },
-                dock = {
-                    GrandSoniqBottomBar(
-                        MainTab.Friends, MainTab.entries.toSet(), {},
-                        selectedColor = BrowseDesign.Lime, unselectedColor = BrowseDesign.Muted
-                    )
-                }
-            )
-        }
-    }
-}
-
-
-@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 760)
-@Composable
-private fun FriendProfilePreview() {
-    val sampleFriend = FriendProfile(
-        id = "minh-anh",
-        name = "Minh Anh",
-        avatarUrl = "",
-        username = "minhanh",
-        followerCount = 10_300,
-        followingCount = 1326,
-        publicPlaylists = listOf(
-            FriendPlaylist("List nhạc Chill", 12, ""),
-            FriendPlaylist("List nhạc yêu đời", 5, ""),
-            FriendPlaylist("Những ngày chậm", 15, "")
-        )
-    )
-    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(Modifier.fillMaxSize().background(Background)) {
-            FriendProfileContent(
-                person = sampleFriend,
-                connections = FriendConnections(following = setOf("minh-anh"), followers = setOf("minh-anh")),
-                onBack = {},
-                onToggleFollow = {}
-            )
-        }
-    }
-}
-@Composable
-private fun PrivateListeningBanner(
-    isPrivate: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
+        Modifier
+            .padding(horizontal = SidePadding, vertical = 6.dp)
             .fillMaxWidth()
-            .padding(horizontal = SidePadding, vertical = 8.dp)
-            .heightIn(min = 44.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("🔒", fontSize = 14.sp)
-        Text(
-            text = "Chế độ nghe riêng tư",
-            modifier = Modifier.weight(1f),
-            color = Muted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
-        )
-        if (isPrivate) {
-            Text("Đang bật", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun ActiveFriendCard(
-    person: FriendProfile,
-    isFriend: Boolean,
-    onOpenProfile: () -> Unit,
-    onReaction: (String) -> Unit,
-    onListenTogether: () -> Unit
-) {
-    var pickedEmoji by remember(person.id) { mutableStateOf(person.recentReactionEmoji) }
-    val canInteract = isFriend && person.isNowPlaying
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(Panel)
-            .clickable(onClick = onOpenProfile)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF332B45), Color(0xFF201B2E))))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FriendAvatar(person.avatarUrl, 46.dp)
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Accent, modifier = Modifier.size(22.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FriendName(person.name)
-                val statusText = when {
-                    person.isPrivateListening -> stringResource(R.string.social_card_private_status)
-                    person.isNowPlaying -> "${person.currentSongTitle} · ${person.currentSongArtist.orEmpty()}"
-                    person.lastListenedMinutesAgo != null ->
-                        stringResource(R.string.social_card_active_minutes_ago, person.lastListenedMinutesAgo)
-                    else -> stringResource(
-                        R.string.social_card_idle_followers,
-                        formatCompact(person.followerCount.toLong())
-                    )
-                }
                 Text(
-                    text = statusText,
+                    if (isPrivate) "Chế độ nghe riêng tư đang bật" else "Chia sẻ những gì bạn đang nghe?",
+                    color = Foreground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (isPrivate) "Bạn bè chỉ thấy bạn \"Đang online\"." else "Bật chia sẻ để bạn bè tương tác và nghe cùng.",
                     color = Muted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = 12.sp
                 )
             }
-            if (person.isNowPlaying) WaveformBars(color = Accent.copy(alpha = 0.8f))
+            Text("Cài đặt ›", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
 
-        if (canInteract) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("💚", "🔥").forEach { emoji ->
-                    val selected = pickedEmoji == emoji
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) Accent.copy(alpha = 0.25f) else Background.copy(alpha = 0.6f))
-                            .clickable {
-                                pickedEmoji = emoji
-                                onReaction(emoji)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(emoji, fontSize = 16.sp)
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Accent)
-                        .clickable(role = Role.Button, onClick = onListenTogether),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        stringResource(R.string.social_listen_together),
-                        color = Background,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+@Composable
+private fun FriendsSearch(query: String, onQuery: (String) -> Unit, placeholder: String) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQuery,
+        placeholder = { Text(placeholder, color = Muted) },
+        singleLine = true,
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Accent,
+            unfocusedBorderColor = Border,
+            focusedContainerColor = Panel,
+            unfocusedContainerColor = Panel,
+            focusedTextColor = Foreground,
+            unfocusedTextColor = Foreground
+        ),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+    )
+}
+
+@Composable
+private fun FollowNotificationsPage(
+    viewModel: SocialViewModel,
+    connections: FriendConnections,
+    people: List<FriendProfile>,
+    onBack: () -> Unit,
+    onProfile: (String) -> Unit
+) {
+    FriendSubHeader("Thông báo theo dõi", onBack)
+    val suggestionList = people.filter { it.id in connections.followBackSuggestions }
+    LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding, vertical = 12.dp)) {
+        if (suggestionList.isEmpty()) {
+            item {
+                FriendsMessage(
+                    "Chưa có thông báo mới",
+                    Modifier.padding(vertical = 16.dp)
+                )
+            }
+        } else {
+            items(suggestionList, key = { it.id }) { person ->
+                PersonFollowRow(person, connections, viewModel, onProfile)
             }
         }
     }
+}
+
+@Composable
+private fun FriendSubHeader(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(GrandSoniqIcons.Back, contentDescription = "Quay lại", tint = Foreground)
+        }
+        Text(title, color = Foreground, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+internal fun searchKey(s: String): String =
+    Diacritics.replace(
+        Normalizer.normalize(
+            s.lowercase(Locale.getDefault()).replace('đ', 'd').replace('Đ', 'd'),
+            Normalizer.Form.NFD
+        ),
+        ""
+    )
+
+private fun formatCompact(count: Long): String {
+    if (count < 1000) return count.toString()
+    val exp = (Math.log(count.toDouble()) / Math.log(1000.0)).toInt()
+    return String.format(Locale.US, "%.1f%c", count / Math.pow(1000.0, exp.toDouble()), "KMGTPE"[exp - 1])
 }

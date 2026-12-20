@@ -57,7 +57,8 @@ data class PlayerUiState(
     val isBluetoothOutputDevice: Boolean = false,
     val errorMessage: String? = null,
     val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
-    val offlinePlaybackAccess: OfflinePlaybackAccess? = null
+    val offlinePlaybackAccess: OfflinePlaybackAccess? = null,
+    val isPrivateListening: Boolean = false
 )
 
 /**

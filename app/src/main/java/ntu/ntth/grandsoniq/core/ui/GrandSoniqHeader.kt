@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,6 +51,7 @@ internal fun GrandSoniqHeader(
     browseStyle: Boolean = false,
     unreadNotificationCount: Int = 0,
     onNotificationsClick: (() -> Unit)? = null,
+    isPrivateListening: Boolean = false,
     trailingContent: @Composable () -> Unit = {
         NotificationBellAction(
             unreadCount = unreadNotificationCount,
@@ -65,19 +68,33 @@ internal fun GrandSoniqHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(avatarRing)
-                .then(
-                    if (onAvatarClick == null) Modifier
-                    else Modifier.clickable(role = Role.Button, onClick = onAvatarClick)
-                        .semantics { contentDescription = profileLabel }
-                )
-                .padding(2.dp).clip(CircleShape).background(HomeDesign.Artwork),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(GrandSoniqIcons.Person, null, tint = HomeDesign.Muted, modifier = Modifier.size(24.dp))
-            if (avatarUrl.isNotBlank()) {
-                AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(contentAlignment = Alignment.TopEnd) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(avatarRing)
+                    .then(
+                        if (onAvatarClick == null) Modifier
+                        else Modifier.clickable(role = Role.Button, onClick = onAvatarClick)
+                            .semantics { contentDescription = profileLabel }
+                    )
+                    .padding(2.dp).clip(CircleShape).background(HomeDesign.Artwork),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(GrandSoniqIcons.Person, null, tint = HomeDesign.Muted, modifier = Modifier.size(24.dp))
+                if (avatarUrl.isNotBlank()) {
+                    AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            }
+            if (isPrivateListening) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF7E57C2))
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Lock, contentDescription = "Riêng tư", tint = Color.White, modifier = Modifier.size(10.dp))
+                }
             }
         }
         Column(Modifier.weight(1f)) {

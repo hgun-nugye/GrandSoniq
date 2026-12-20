@@ -1563,6 +1563,8 @@
     <string name="social_collab_role_owner_desc">Toàn quyền chỉnh sửa, xóa playlist và quản lý thành viên</string>
     <string name="social_collab_role_editor_desc">Được phép thêm, xóa và sắp xếp bài hát trong playlist</string>
     <string name="social_collab_assign_title">Phân quyền cộng tác cho %1$s</string>
+    <string name="social_collab_role_viewer">Chỉ xem</string>
+    <string name="social_collab_role_viewer_desc">Xem playlist và nghe nhạc, không thêm hay xóa bài.</string>
     <string name="social_blend_playing_toast">Đang phát %1$d bài hát Blend cùng %2$s</string>
     <string name="social_live_jam_invited_toast">Đã gửi lời mời Live Jam (%1$s)</string>
     <string name="social_this_week">Tuần này</string>

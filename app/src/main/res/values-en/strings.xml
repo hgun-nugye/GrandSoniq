@@ -1562,6 +1562,8 @@
     <string name="social_collab_role_editor">Collaborator</string>
     <string name="social_collab_role_owner_desc">Full permission to edit, delete the playlist, and manage members</string>
     <string name="social_collab_role_editor_desc">Allowed to add, remove, and reorder songs in the playlist</string>
+    <string name="social_collab_role_viewer">Chỉ xem</string>
+    <string name="social_collab_role_viewer_desc">Xem playlist và nghe nhạc, không thêm hay xóa bài.</string>
     <string name="social_collab_assign_title">Set collaborator role for %1$s</string>
     <string name="social_blend_playing_toast">Playing %1$d Blend songs with %2$s</string>
     <string name="social_live_jam_invited_toast">Sent Live Jam invite (%1$s)</string>

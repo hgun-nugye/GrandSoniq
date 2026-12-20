@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,7 +87,7 @@ internal fun PrivateListeningScreen(
                     Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x1FFFFFFF)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🔒", fontSize = 16.sp)
+                    androidx.compose.material3.Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Box(
                     Modifier
@@ -148,7 +151,7 @@ internal fun PrivateListeningScreen(
             PrivacyInfoRow(
                 title = "Ẩn trạng thái đang nghe",
                 description = "Bạn bè không thấy bài bạn đang phát."
-            ) { Text("🔒", fontSize = 16.sp) }
+            ) { androidx.compose.material3.Icon(Icons.Outlined.Lock, contentDescription = null, tint = PrivacyMuted, modifier = Modifier.size(20.dp)) }
             PrivacyInfoRow(
                 title = "Không tính vào Music DNA",
                 description = "Lượt nghe riêng tư không góp vào tổng kết tuần."
@@ -156,7 +159,7 @@ internal fun PrivateListeningScreen(
             PrivacyInfoRow(
                 title = "Không tính vào Blend",
                 description = "Lượt nghe riêng tư không dùng để tạo playlist hay tính độ hợp gu."
-            ) { Text("♡", color = PrivacyMuted, fontSize = 18.sp) }
+            ) { androidx.compose.material3.Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, tint = PrivacyMuted, modifier = Modifier.size(20.dp)) }
         }
 
         FriendsMessage(

@@ -186,12 +186,14 @@ internal fun CollaboratorRoleSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(stringResource(R.string.social_collab_assign_title, friendName), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            CollaboratorRole.entries.forEach { role ->
+            // Không cho chọn "Chủ": quyền Chủ không thể gán cho người khác.
+            CollaboratorRole.entries.filter { it != CollaboratorRole.OWNER }.forEach { role ->
                 val selected = role == currentRole
                 val desc = stringResource(
                     when (role) {
                         CollaboratorRole.OWNER -> R.string.social_collab_role_owner_desc
                         CollaboratorRole.EDITOR -> R.string.social_collab_role_editor_desc
+                        CollaboratorRole.VIEWER -> R.string.social_collab_role_viewer_desc
                     }
                 )
                 Row(

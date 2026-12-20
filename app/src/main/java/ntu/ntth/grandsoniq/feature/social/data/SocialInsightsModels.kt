@@ -7,7 +7,13 @@ internal data class WeeklyMusicDna(
     val topArtists: List<String> = emptyList(),
     val topGenres: List<String> = emptyList(),
     val peakHourLabel: String = "21:00 - 23:00",
-    val friendCompatibilityPercent: Int = 0
+    val friendCompatibilityPercent: Int = 0,
+    /** Số lượt nghe của từng nghệ sĩ trong [topArtists] (cùng thứ tự). */
+    val topArtistPlays: List<Int> = emptyList(),
+    /** Tỷ lệ % của từng thể loại trong [topGenres] (cùng thứ tự). */
+    val topGenrePercents: List<Int> = emptyList(),
+    /** Tên bạn được dùng để tính độ hợp gu; trống nếu chưa xác định. */
+    val compatFriendName: String = ""
 )
 
 internal data class WordTimestamp(
