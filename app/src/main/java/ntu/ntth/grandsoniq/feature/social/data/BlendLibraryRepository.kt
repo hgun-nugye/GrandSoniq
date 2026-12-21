@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
+import androidx.compose.runtime.Immutable
+import javax.inject.Inject
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -16,6 +18,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import javax.inject.Singleton
+
+@Immutable
 internal data class BlendSummary(
     val id: String,
     val name: String,
@@ -40,6 +45,7 @@ internal data class BlendSummary(
 
 internal const val DAY_MS = 86_400_000L
 
+@Immutable
 internal data class BlendDraft(
     val name: String,
     val friendIds: List<String>,
@@ -50,9 +56,10 @@ internal data class BlendDraft(
     val notify: Boolean
 )
 
-internal class BlendLibraryRepository(
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+@Singleton
+internal class BlendLibraryRepository @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore
 ) {
     val myUid: String? get() = auth.currentUser?.uid
 
@@ -215,10 +222,10 @@ internal class BlendLibraryRepository(
         check(songIds.isNotEmpty()) { "Blend chưa có bài hát để lưu." }
         db.collection("playlists").add(
             mapOf(
-                "ownerId" to uid,
-                "title" to title,
+                "owner_id" to uid,
+                "name" to title,
                 "songIds" to songIds,
-                "createdAt" to FieldValue.serverTimestamp()
+                "created_at" to FieldValue.serverTimestamp()
             )
         ).await()
     }
@@ -228,10 +235,10 @@ internal class BlendLibraryRepository(
         check(blend.songIds.isNotEmpty()) { "Blend chưa có bài hát để lưu." }
         db.collection("playlists").add(
             mapOf(
-                "ownerId" to uid,
-                "title" to title,
+                "owner_id" to uid,
+                "name" to title,
                 "songIds" to blend.songIds,
-                "createdAt" to FieldValue.serverTimestamp()
+                "created_at" to FieldValue.serverTimestamp()
             )
         ).await()
     }

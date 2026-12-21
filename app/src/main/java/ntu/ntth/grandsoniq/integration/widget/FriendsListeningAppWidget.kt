@@ -34,6 +34,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.firstOrNull
 import ntu.ntth.grandsoniq.R
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
 class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
@@ -58,7 +60,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WidgetPlaybackCache(context).read()
-        val friends = SocialRepository().people.firstOrNull()?.take(3).orEmpty()
+        val friends = SocialRepository(FirebaseAuth.getInstance(), FirebaseFirestore.getInstance()).people.firstOrNull()?.take(3).orEmpty()
         val openAuth = openAuthAction(context, uriSuffix = "friends_auth")
         val openFriendsWithNotice = openAppAction(
             context = context,

@@ -77,14 +77,13 @@ internal data class FollowListsUiState(
 
 @HiltViewModel
 internal class SocialViewModel @Inject constructor(
+    private val repository: SocialRepository,
+    private val collabRepository: SocialCollabRepository,
+    private val dnaRepository: MusicDnaRepository,
+    private val blendRepository: BlendLibraryRepository,
     private val settingsRepository: SettingsRepository,
     private val libraryRepository: LibraryRepository
 ) : ViewModel() {
-    private val repository = SocialRepository()
-    private val collabRepository = SocialCollabRepository()
-    private val dnaRepository = MusicDnaRepository()
-    private val blendRepository = BlendLibraryRepository()
-
     private val _viewedProfile = MutableStateFlow<ViewedFriendProfile?>(null)
     val viewedProfile = _viewedProfile.asStateFlow()
     private val _viewedFollowList = MutableStateFlow<ViewedFollowList?>(null)
@@ -201,11 +200,12 @@ internal class SocialViewModel @Inject constructor(
         }
     }
 
-    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
-    val weeklyDna: StateFlow<WeeklyMusicDna> by lazy {
+    init {
         refreshWeeklyDna()
-        _weeklyDna.asStateFlow()
     }
+
+    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
+    val weeklyDna: StateFlow<WeeklyMusicDna> = _weeklyDna.asStateFlow()
 
     val profileAvatar = repository.profileAvatar
     val myDisplayName: String get() = repository.myDisplayName
@@ -262,9 +262,9 @@ internal class SocialViewModel @Inject constructor(
             val dna = dnaRepository.getWeeklyMusicDna().getOrNull() ?: return@launch
             _weeklyDna.value = dna
             if (dna.topArtists.isEmpty()) return@launch
-            // Tìm người bạn hợp gu nhất để điền ô "Hợp gu với ..." (trước đây luôn là 82% giả).
-            val friendIds = withTimeoutOrNull(3_000L) {
-                repository.connections.first { it.friends.isNotEmpty() }.friends
+            // Tìm người bạn hợp gu nhất để điền ô "Hợp gu với ..."
+            val friendIds = withTimeoutOrNull(1_000L) {
+                repository.connections.first().friends
             }.orEmpty()
             dnaRepository.bestFriendMatch(dna.topArtists, friendIds).getOrNull()?.let { match ->
                 _weeklyDna.value = dna.copy(
@@ -399,7 +399,7 @@ internal class SocialViewModel @Inject constructor(
         }
     }
 
-    fun acceptLiveJamInvite(roomId: String, context: Context) {
+    fun acceptLiveJamInvite(roomId: String, context: Context? = null) {
         viewModelScope.launch {
             joinAndObserve(roomId, context)
             collabRepository.dismissLiveJamInvite(roomId)
@@ -423,7 +423,7 @@ internal class SocialViewModel @Inject constructor(
     }
 
     /** Vào một phòng bất kỳ còn chỗ trống. */
-    fun joinRandomLiveJam(context: Context) {
+    fun joinRandomLiveJam(context: Context? = null) {
         viewModelScope.launch {
             val roomId = collabRepository.findRandomOpenLiveJamRoomId().getOrElse {
                 _messages.tryEmit(errorText(it, context))
@@ -438,7 +438,7 @@ internal class SocialViewModel @Inject constructor(
     }
 
     /** Vào phòng bằng mã phòng hoặc liên kết mời (grandsoniq://livejam/<mã>). */
-    fun joinLiveJamByCode(rawCode: String, context: Context) {
+    fun joinLiveJamByCode(rawCode: String, context: Context? = null) {
         val roomId = rawCode.trim().substringAfterLast('/').trim()
         if (roomId.isBlank()) {
             _messages.tryEmit("Vui lòng nhập mã phòng")
@@ -447,17 +447,18 @@ internal class SocialViewModel @Inject constructor(
         viewModelScope.launch { joinAndObserve(roomId, context) }
     }
 
-    private suspend fun joinAndObserve(roomId: String, context: Context) {
+    private suspend fun joinAndObserve(roomId: String, context: Context? = null) {
         collabRepository.joinLiveJamRoom(roomId)
             .onSuccess { observeRoom(roomId) }
             .onFailure { _messages.tryEmit(errorText(it, context)) }
     }
 
-    private fun errorText(error: Throwable, context: Context): String {
+    private fun errorText(error: Throwable, context: Context? = null): String {
         val localized = error as? LocalizedSocialException ?: error.cause as? LocalizedSocialException
         return when {
-            localized != null -> context.getString(localized.messageRes, *localized.formatArgs.toTypedArray())
-            else -> error.cause?.message?.takeIf { error.message.isNullOrBlank() }
+            context != null && localized != null -> context.getString(localized.messageRes, *localized.formatArgs.toTypedArray())
+            localized != null -> localized.message ?: "Thao tác thất bại"
+            else -> error.cause?.message?.takeIf { !error.message.isNullOrBlank() }
                 ?: error.message
                 ?: "Không thể thực hiện lúc này"
         }

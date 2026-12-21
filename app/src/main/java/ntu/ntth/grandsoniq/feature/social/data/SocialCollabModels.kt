@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import ntu.ntth.grandsoniq.R
 
 internal class LocalizedSocialException(
@@ -26,6 +27,7 @@ internal enum class CollaboratorRole(
     }
 }
 
+@Immutable
 internal data class CollaborativePlaylist(
     val id: String,
     val title: String,
@@ -50,6 +52,7 @@ internal object LiveJamAccess {
     const val LINK = "Có liên kết"
 }
 
+@Immutable
 internal data class BlendSession(
     val id: String,
     val memberIds: List<String>,
@@ -58,6 +61,7 @@ internal data class BlendSession(
     val dateKey: String // Định dạng yyyy-MM-dd để tự động làm mới hằng ngày
 )
 
+@Immutable
 internal data class LiveJamQueueTrack(
     val id: String,
     val songId: String,
@@ -75,6 +79,7 @@ internal enum class LiveJamSyncStatus(val label: String) {
     OUT_OF_SYNC("Mất đồng bộ")
 }
 
+@Immutable
 internal data class LiveJamRoom(
     val roomId: String,
     val hostId: String,

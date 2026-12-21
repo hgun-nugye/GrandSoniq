@@ -9,6 +9,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
+import javax.inject.Inject
+import javax.inject.Singleton
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -17,9 +19,10 @@ import java.util.Locale
 /** Người bạn hợp gu nhất với mình trong tuần và độ hợp gu (40–99%). */
 internal data class FriendMatch(val name: String, val percent: Int)
 
-internal class MusicDnaRepository(
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+@Singleton
+internal class MusicDnaRepository @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
 
@@ -69,11 +72,11 @@ internal class MusicDnaRepository(
             batch.set(
                 userRef,
                 mapOf(
-                    "listenedTrackCount" to FieldValue.increment(1),
-                    "totalViews" to FieldValue.increment(1),
-                    "topArtists" to FieldValue.arrayUnion(artistName),
-                    "recentSongIds" to FieldValue.arrayUnion(songId),
-                    "playedAt" to mapOf(songId to System.currentTimeMillis())
+                    "listened_track_count" to FieldValue.increment(1),
+                    "total_views" to FieldValue.increment(1),
+                    "top_artists" to FieldValue.arrayUnion(artistName),
+                    "recent_song_ids" to FieldValue.arrayUnion(songId),
+                    "played_at" to mapOf(songId to System.currentTimeMillis())
                 ),
                 SetOptions.merge()
             )

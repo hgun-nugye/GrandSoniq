@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 internal data class WeeklyMusicDna(
     val weekKey: String,
     val totalValidPlays: Int = 0,
@@ -16,12 +19,14 @@ internal data class WeeklyMusicDna(
     val compatFriendName: String = ""
 )
 
+@Immutable
 internal data class WordTimestamp(
     val word: String,
     val startMs: Long,
     val endMs: Long
 )
 
+@Immutable
 internal data class LyricLine(
     val startMs: Long,
     val endMs: Long,

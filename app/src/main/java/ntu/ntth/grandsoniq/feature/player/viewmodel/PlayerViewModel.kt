@@ -78,7 +78,7 @@ class PlayerViewModel @Inject constructor(
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
-    private val musicDnaRepository = MusicDnaRepository()
+    private val musicDnaRepository = MusicDnaRepository(FirebaseAuth.getInstance(), FirebaseFirestore.getInstance())
     private var lastRecordedPlayKey: String? = null
     val offlinePlaybackAccess = billingRepository.offlinePlaybackAccess
 

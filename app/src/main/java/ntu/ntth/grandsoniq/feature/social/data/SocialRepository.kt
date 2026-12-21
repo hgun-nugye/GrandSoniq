@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
+import androidx.compose.runtime.Immutable
+import javax.inject.Inject
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -11,6 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
+import javax.inject.Singleton
+
+@Immutable
 internal data class FriendProfile(
     val id: String,
     val name: String,
@@ -44,9 +49,10 @@ internal data class FriendProfile(
         get() = listenedTrackCount >= 5
 }
 
-
+@Immutable
 internal data class FriendPlaylist(val title: String, val songCount: Int, val coverUrl: String)
 
+@Immutable
 internal data class FriendConnections(
     val following: Set<String> = emptySet(),
     val followers: Set<String> = emptySet()
@@ -57,10 +63,11 @@ internal data class FriendConnections(
 
 internal const val DEFAULT_MEMBER_AVATAR_URI = "file:///android_asset/social/member-avatar.png"
 
+@Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class SocialRepository(
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+internal class SocialRepository @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore
 ) {
     val profileAvatar = DEFAULT_MEMBER_AVATAR_URI
 
@@ -216,7 +223,7 @@ internal class SocialRepository(
                     SetOptions.merge()
                 )
             } else {
-                val now = mapOf("createdAt" to FieldValue.serverTimestamp())
+                val now = mapOf("created_at" to FieldValue.serverTimestamp())
                 batch.set(myFollowingRef, now)
                 batch.set(targetFollowerRef, now)
                 batch.set(
@@ -254,10 +261,10 @@ internal class SocialRepository(
             "isPrivateListening" to enabled
         )
         if (enabled) {
-            updates["currentSongId"] = null
-            updates["currentSongTitle"] = null
-            updates["currentSongArtist"] = null
-            updates["currentSongCover"] = null
+            updates["current_song_id"] = null
+            updates["current_song_title"] = null
+            updates["current_song_artist"] = null
+            updates["current_song_cover"] = null
         }
         db.collection("users").document(myUid)
             .set(updates, com.google.firebase.firestore.SetOptions.merge())

@@ -237,7 +237,7 @@ internal fun FriendsScreen(
                         onSendReaction = viewModel::sendReaction,
                         onListenTogether = { friend ->
                             if (friend.isJamming && friend.jamRoomId != null) {
-                                viewModel.joinLiveJamByCode(friend.jamRoomId, context)
+                                viewModel.joinLiveJamByCode(friend.jamRoomId)
                             } else {
                                 confirmListenAlongFriend = friend
                             }
@@ -276,8 +276,8 @@ internal fun FriendsScreen(
                             }
                         },
                         onCreateLiveJam = { showCreateJamSheet = true },
-                        onJoinRandomLiveJam = { viewModel.joinRandomLiveJam(context) },
-                        onJoinLiveJamByCode = { code -> viewModel.joinLiveJamByCode(code, context) },
+                        onJoinRandomLiveJam = { viewModel.joinRandomLiveJam() },
+                        onJoinLiveJamByCode = { code -> viewModel.joinLiveJamByCode(code) },
                         onOpenBlend = { blendPreselect = null; showBlendList = true },
                         onOpenCollab = { showCollab = true }
                     )
@@ -359,7 +359,7 @@ internal fun FriendsScreen(
             onListenTogether = {
                 quickProfileFriend = null
                 if (friend.isJamming && friend.jamRoomId != null) {
-                    viewModel.joinLiveJamByCode(friend.jamRoomId, context)
+                    viewModel.joinLiveJamByCode(friend.jamRoomId)
                 } else {
                     confirmListenAlongFriend = friend
                 }
@@ -461,7 +461,7 @@ internal fun FriendsScreen(
             title = { Text("Lời mời Live Jam") },
             text = { Text("$inviterName mời bạn vào phòng ${invite.room.roomId}") },
             confirmButton = {
-                TextButton(onClick = { viewModel.acceptLiveJamInvite(invite.room.roomId, context) }) {
+                TextButton(onClick = { viewModel.acceptLiveJamInvite(invite.room.roomId) }) {
                     Text("Tham gia", color = Accent, fontWeight = FontWeight.Bold)
                 }
             },
@@ -1538,7 +1538,7 @@ private fun FriendProfileContent(
                     }
                 }
             }
-            items(playlists) { playlist ->
+            items(playlists, key = { "${it.title}_${it.songCount}" }) { playlist ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

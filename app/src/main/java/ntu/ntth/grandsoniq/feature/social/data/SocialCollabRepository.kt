@@ -12,13 +12,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
+import javax.inject.Inject
+import javax.inject.Singleton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal class SocialCollabRepository(
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+@Singleton
+internal class SocialCollabRepository @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
 
@@ -115,31 +118,25 @@ internal class SocialCollabRepository(
         )
         val now = System.currentTimeMillis()
         val data = mapOf(
-            "hostId" to myUid,
             "host_id" to myUid,
-            "title" to title,
+            "room_name" to title,
             "memberIds" to listOf(myUid),
             "member_ids" to listOf(myUid),
             "maxMembers" to maxMembers,
             "max_members" to maxMembers,
             "accessMode" to accessMode,
-            "trackId" to initialTrackId,
-            "track_id" to initialTrackId,
+            "current_song_id" to initialTrackId,
             "trackTitle" to initialTrackTitle,
             "track_title" to initialTrackTitle,
             "trackArtist" to initialTrackArtist,
             "track_artist" to initialTrackArtist,
             "coverUrl" to initialCoverUrl,
             "cover_url" to initialCoverUrl,
-            "addedByUid" to myUid,
-            "added_by_uid" to myUid,
-            "isPlaying" to initialTrackId.isNotBlank(),
+            "added_by" to myUid,
             "is_playing" to initialTrackId.isNotBlank(),
-            "positionMs" to 0L,
             "position_ms" to 0L,
-            "updatedAtMs" to now,
+            "updated_at" to now,
             "positionAtMs" to now,
-            "updated_at_ms" to now,
             "guestCanControl" to guestCanControl,
             "guest_can_control" to guestCanControl,
             "guestCanInvite" to true,
@@ -198,29 +195,23 @@ internal class SocialCollabRepository(
         )
         val now = System.currentTimeMillis()
         val data = mapOf(
-            "hostId" to myUid,
             "host_id" to myUid,
             "memberIds" to listOf(myUid),
             "member_ids" to listOf(myUid),
             "maxMembers" to 6,
             "max_members" to 6,
-            "trackId" to initialTrackId,
-            "track_id" to initialTrackId,
+            "current_song_id" to initialTrackId,
             "trackTitle" to initialTrackTitle,
             "track_title" to initialTrackTitle,
             "trackArtist" to initialTrackArtist,
             "track_artist" to initialTrackArtist,
             "coverUrl" to initialCoverUrl,
             "cover_url" to initialCoverUrl,
-            "addedByUid" to myUid,
-            "added_by_uid" to myUid,
-            "isPlaying" to initialTrackId.isNotBlank(),
+            "added_by" to myUid,
             "is_playing" to initialTrackId.isNotBlank(),
-            "positionMs" to 0L,
             "position_ms" to 0L,
-            "updatedAtMs" to now,
+            "updated_at" to now,
             "positionAtMs" to now,
-            "updated_at_ms" to now,
             "guestCanControl" to true,
             "guest_can_control" to true,
             "guestCanInvite" to true,
@@ -306,13 +297,13 @@ internal class SocialCollabRepository(
                     LiveJamInvite(
                         room = LiveJamRoom(
                             roomId = doc.id,
-                            hostId = doc.getString("hostId").orEmpty(),
+                            hostId = doc.getString("host_id").orEmpty(),
                             memberIds = (doc.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty(),
                             maxMembers = (doc.getLong("maxMembers") ?: 6L).toInt(),
-                            updatedAtMs = doc.getLong("updatedAtMs") ?: 0L
+                            updatedAtMs = doc.getLong("updated_at") ?: 0L
                         ),
                         fromUid = (doc.get("invitedBy") as? Map<*, *>)?.get(myUid) as? String
-                            ?: doc.getString("hostId").orEmpty()
+                            ?: doc.getString("host_id").orEmpty()
                     )
                 }
                 trySend(invites)
@@ -337,7 +328,7 @@ internal class SocialCollabRepository(
         // Chỉ cần biết có phải bạn của Host không khi phòng giới hạn "Bạn bè".
         val preview = roomRef.get().await()
         val isFriendOfHost = preview.getString("accessMode") == LiveJamAccess.FRIENDS &&
-            preview.getString("hostId").orEmpty().let { it.isNotBlank() && areMutualFriends(myUid, it) }
+            preview.getString("host_id").orEmpty().let { it.isNotBlank() && areMutualFriends(myUid, it) }
 
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
@@ -370,7 +361,7 @@ internal class SocialCollabRepository(
                 tx.update(
                     roomRef,
                     "memberIds", members + myUid,
-                    "updatedAtMs", System.currentTimeMillis()
+                    "updated_at", System.currentTimeMillis()
                 )
             }
             null
@@ -386,8 +377,8 @@ internal class SocialCollabRepository(
         )
         val since = System.currentTimeMillis() - LIVE_JAM_STALE_MS
         val snaps = db.collection("listening_rooms")
-            .whereGreaterThan("updatedAtMs", since)
-            .orderBy("updatedAtMs", Query.Direction.DESCENDING)
+            .whereGreaterThan("updated_at", since)
+            .orderBy("updated_at", Query.Direction.DESCENDING)
             .limit(30)
             .get()
             .await()
@@ -414,9 +405,9 @@ internal class SocialCollabRepository(
             } else {
                 val updates = mutableMapOf<String, Any>(
                     "memberIds" to remaining,
-                    "updatedAtMs" to System.currentTimeMillis()
+                    "updated_at" to System.currentTimeMillis()
                 )
-                if (snap.getString("hostId") == myUid) updates["hostId"] = remaining.first()
+                if (snap.getString("host_id") == myUid) updates["host_id"] = remaining.first()
                 tx.update(roomRef, updates)
             }
             null
@@ -429,7 +420,7 @@ internal class SocialCollabRepository(
         val myUid = currentUid ?: return@runCatching
         val roomRef = db.collection("listening_rooms").document(roomId)
         val snap = roomRef.get().await()
-        if (snap.getString("hostId") == myUid) {
+        if (snap.getString("host_id") == myUid) {
             roomRef.delete().await()
         }
     }
@@ -441,10 +432,10 @@ internal class SocialCollabRepository(
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             check(snap.exists()) { "Phòng không còn tồn tại." }
-            check(snap.getString("hostId") == myUid) { "Chỉ Host mới được chuyển quyền." }
+            check(snap.getString("host_id") == myUid) { "Chỉ Host mới được chuyển quyền." }
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             check(newHostUid != myUid && newHostUid in members) { "Người này không còn ở trong phòng." }
-            tx.update(roomRef, "hostId", newHostUid, "updatedAtMs", System.currentTimeMillis())
+            tx.update(roomRef, "host_id", newHostUid, "updated_at", System.currentTimeMillis())
             null
         }.await()
         Unit
@@ -457,7 +448,7 @@ internal class SocialCollabRepository(
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             check(snap.exists()) { "Phòng không còn tồn tại." }
-            check(snap.getString("hostId") == myUid) { "Chỉ Host mới được xóa thành viên." }
+            check(snap.getString("host_id") == myUid) { "Chỉ Host mới được xóa thành viên." }
             check(targetUid != myUid) { "Bạn không thể tự xóa mình." }
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             check(targetUid in members) { "Người này không còn ở trong phòng." }
@@ -465,7 +456,7 @@ internal class SocialCollabRepository(
                 roomRef,
                 "memberIds", members - targetUid,
                 "kickedIds", FieldValue.arrayUnion(targetUid),
-                "updatedAtMs", System.currentTimeMillis()
+                "updated_at", System.currentTimeMillis()
             )
             null
         }.await()
@@ -483,12 +474,12 @@ internal class SocialCollabRepository(
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             check(snap.exists()) { "Phòng không còn tồn tại." }
-            check(snap.getString("hostId") == myUid) { "Chỉ Host mới được đổi quyền của khách." }
+            check(snap.getString("host_id") == myUid) { "Chỉ Host mới được đổi quyền của khách." }
             tx.update(
                 roomRef,
                 "guestCanControl", guestCanControl,
                 "guestCanInvite", guestCanInvite,
-                "updatedAtMs", System.currentTimeMillis()
+                "updated_at", System.currentTimeMillis()
             )
             null
         }.await()
@@ -510,7 +501,7 @@ internal class SocialCollabRepository(
             check(snap.exists()) { "Phòng không còn tồn tại." }
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             check(myUid in members) { "Bạn không còn ở trong phòng này." }
-            val isHost = snap.getString("hostId") == myUid
+            val isHost = snap.getString("host_id") == myUid
             check(isHost || (snap.getBoolean("guestCanControl") ?: true)) {
                 "Host đã tắt quyền điều khiển của khách."
             }
@@ -522,16 +513,16 @@ internal class SocialCollabRepository(
     /** Phát / tạm dừng cho cả phòng, giữ nguyên vị trí hiện tại. */
     suspend fun setLiveJamPlaying(roomId: String, playing: Boolean): Result<Unit> = runCatching {
         mutateRoomAsController(roomId) { snap, now ->
-            val wasPlaying = snap.getBoolean("isPlaying") ?: false
-            val base = snap.getLong("positionMs") ?: 0L
+            val wasPlaying = snap.getBoolean("is_playing") ?: false
+            val base = snap.getLong("position_ms") ?: 0L
             val anchor = (snap.getLong("positionAtMs") ?: 0L).takeIf { it > 0L }
-                ?: snap.getLong("updatedAtMs") ?: now
+                ?: snap.getLong("updated_at") ?: now
             val position = if (wasPlaying) base + (now - anchor).coerceAtLeast(0L) else base
             mapOf(
-                "isPlaying" to playing,
-                "positionMs" to position,
+                "is_playing" to playing,
+                "position_ms" to position,
                 "positionAtMs" to now,
-                "updatedAtMs" to now
+                "updated_at" to now
             )
         }
     }
@@ -540,9 +531,9 @@ internal class SocialCollabRepository(
     suspend fun seekLiveJam(roomId: String, positionMs: Long): Result<Unit> = runCatching {
         mutateRoomAsController(roomId) { _, now ->
             mapOf(
-                "positionMs" to positionMs.coerceAtLeast(0L),
+                "position_ms" to positionMs.coerceAtLeast(0L),
                 "positionAtMs" to now,
-                "updatedAtMs" to now
+                "updated_at" to now
             )
         }
     }
@@ -558,14 +549,14 @@ internal class SocialCollabRepository(
     ): Result<Unit> = runCatching {
         db.collection("listening_rooms").document(roomId).set(
             mapOf(
-                "trackId" to trackId,
+                "current_song_id" to trackId,
                 "trackTitle" to trackTitle,
                 "trackArtist" to trackArtist,
                 "coverUrl" to coverUrl,
-                "isPlaying" to isPlaying,
-                "positionMs" to positionMs,
+                "is_playing" to isPlaying,
+                "position_ms" to positionMs,
                 "positionAtMs" to System.currentTimeMillis(),
-                "updatedAtMs" to System.currentTimeMillis()
+                "updated_at" to System.currentTimeMillis()
             ),
             SetOptions.merge()
         ).await()
@@ -594,12 +585,12 @@ internal class SocialCollabRepository(
         val adder = track.addedByUid.ifBlank { myUid }
         val trackMap = mapOf(
             "id" to track.id,
-            "songId" to track.songId,
+            "song_id" to track.songId,
             "title" to track.title,
             "artist" to track.artist,
             "coverUrl" to track.coverUrl,
             "durationSeconds" to track.durationSeconds,
-            "addedByUid" to adder,
+            "added_by" to adder,
             "addedByName" to track.addedByName
         )
         db.runTransaction { tx ->
@@ -608,28 +599,28 @@ internal class SocialCollabRepository(
             val members = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
             check(myUid in members) { "Bạn không còn ở trong phòng này." }
             val now = System.currentTimeMillis()
-            if (snap.getString("trackId").orEmpty().isBlank()) {
+            if (snap.getString("current_song_id").orEmpty().isBlank()) {
                 tx.update(
                     roomRef,
                     mapOf(
-                        "trackId" to track.songId,
+                        "current_song_id" to track.songId,
                         "trackTitle" to track.title,
                         "trackArtist" to track.artist,
                         "coverUrl" to track.coverUrl,
                         "durationSeconds" to track.durationSeconds,
-                        "addedByUid" to adder,
+                        "added_by" to adder,
                         "addedByName" to track.addedByName,
-                        "isPlaying" to true,
-                        "positionMs" to 0L,
+                        "is_playing" to true,
+                        "position_ms" to 0L,
                         "positionAtMs" to now,
-                        "updatedAtMs" to now
+                        "updated_at" to now
                     )
                 )
             } else {
                 val queue = (snap.get("queue") as? List<*>)?.filterIsInstance<Map<String, Any>>().orEmpty()
                 check(queue.size < MAX_JAM_QUEUE) { "Hàng đợi đã đầy ($MAX_JAM_QUEUE bài)." }
-                check(queue.none { it["songId"] == track.songId }) { "Bài này đã có trong hàng đợi." }
-                tx.update(roomRef, "queue", queue + trackMap, "updatedAtMs", now)
+                check(queue.none { it["song_id"] == track.songId }) { "Bài này đã có trong hàng đợi." }
+                tx.update(roomRef, "queue", queue + trackMap, "updated_at", now)
             }
             null
         }.await()
@@ -643,7 +634,7 @@ internal class SocialCollabRepository(
             val snap = tx.get(roomRef)
             val currentQueue = (snap.get("queue") as? List<*>)?.filterIsInstance<Map<String, Any>>().orEmpty()
             val updated = currentQueue.filterNot { (it["id"] as? String) == trackId }
-            tx.update(roomRef, "queue", updated, "updatedAtMs", System.currentTimeMillis())
+            tx.update(roomRef, "queue", updated, "updated_at", System.currentTimeMillis())
             null
         }.await()
     }
@@ -655,25 +646,25 @@ internal class SocialCollabRepository(
             val next = queue.firstOrNull()
             if (next == null) {
                 mapOf(
-                    "isPlaying" to false,
-                    "positionMs" to 0L,
+                    "is_playing" to false,
+                    "position_ms" to 0L,
                     "positionAtMs" to now,
-                    "updatedAtMs" to now
+                    "updated_at" to now
                 )
             } else {
                 mapOf(
-                    "trackId" to (next["songId"] as? String ?: ""),
+                    "current_song_id" to (next["song_id"] as? String ?: ""),
                     "trackTitle" to (next["title"] as? String ?: ""),
                     "trackArtist" to (next["artist"] as? String ?: ""),
                     "coverUrl" to (next["coverUrl"] as? String ?: ""),
                     "durationSeconds" to ((next["durationSeconds"] as? Number)?.toInt() ?: 0),
-                    "addedByUid" to (next["addedByUid"] as? String ?: ""),
+                    "added_by" to (next["added_by"] as? String ?: ""),
                     "addedByName" to (next["addedByName"] as? String ?: ""),
-                    "isPlaying" to true,
-                    "positionMs" to 0L,
+                    "is_playing" to true,
+                    "position_ms" to 0L,
                     "positionAtMs" to now,
                     "queue" to queue.drop(1),
-                    "updatedAtMs" to now
+                    "updated_at" to now
                 )
             }
         }
@@ -696,33 +687,33 @@ internal class SocialCollabRepository(
                 val parsedQueue = rawQueue.map { item ->
                     LiveJamQueueTrack(
                         id = item["id"] as? String ?: "",
-                        songId = item["songId"] as? String ?: "",
+                        songId = item["song_id"] as? String ?: "",
                         title = item["title"] as? String ?: "",
                         artist = item["artist"] as? String ?: "",
                         coverUrl = item["coverUrl"] as? String ?: "",
                         durationSeconds = (item["durationSeconds"] as? Number)?.toInt() ?: 0,
-                        addedByUid = item["addedByUid"] as? String ?: "",
+                        addedByUid = item["added_by"] as? String ?: "",
                         addedByName = item["addedByName"] as? String ?: ""
                     )
                 }
                 trySend(
                     LiveJamRoom(
                         roomId = snap.id,
-                        hostId = snap.getString("hostId").orEmpty(),
-                        title = snap.getString("title").orEmpty().ifBlank { "Live Jam" },
+                        hostId = snap.getString("host_id").orEmpty(),
+                        title = snap.getString("room_name").orEmpty().ifBlank { "Live Jam" },
                         memberIds = (snap.get("memberIds") as? List<*>)?.filterIsInstance<String>().orEmpty(),
                         maxMembers = (snap.getLong("maxMembers") ?: 6L).toInt(),
                         accessMode = snap.getString("accessMode") ?: LiveJamAccess.ALL,
-                        trackId = snap.getString("trackId").orEmpty(),
+                        trackId = snap.getString("current_song_id").orEmpty(),
                         trackTitle = snap.getString("trackTitle").orEmpty(),
                         trackArtist = snap.getString("trackArtist").orEmpty(),
                         coverUrl = snap.getString("coverUrl").orEmpty(),
-                        addedByUid = snap.getString("addedByUid").orEmpty(),
+                        addedByUid = snap.getString("added_by").orEmpty(),
                         addedByName = snap.getString("addedByName").orEmpty(),
                         durationSeconds = (snap.getLong("durationSeconds") ?: 0L).toInt(),
-                        isPlaying = snap.getBoolean("isPlaying") ?: false,
-                        positionMs = snap.getLong("positionMs") ?: 0L,
-                        updatedAtMs = snap.getLong("updatedAtMs") ?: System.currentTimeMillis(),
+                        isPlaying = snap.getBoolean("is_playing") ?: false,
+                        positionMs = snap.getLong("position_ms") ?: 0L,
+                        updatedAtMs = snap.getLong("updated_at") ?: System.currentTimeMillis(),
                         positionAtMs = snap.getLong("positionAtMs") ?: 0L,
                         guestCanControl = snap.getBoolean("guestCanControl") ?: true,
                         guestCanInvite = snap.getBoolean("guestCanInvite") ?: true,
@@ -742,13 +733,13 @@ internal class SocialCollabRepository(
 
     private fun toCollabPlaylist(doc: DocumentSnapshot) = CollaborativePlaylist(
         id = doc.id,
-        title = doc.getString("title").orEmpty(),
-        ownerId = doc.getString("ownerId").orEmpty(),
+        title = doc.getString("name").orEmpty(),
+        ownerId = doc.getString("owner_id").orEmpty(),
         members = (doc.get("members") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to CollaboratorRole.fromRaw(v as? String) } }
             ?.toMap().orEmpty(),
         songIds = (doc.get("songIds") as? List<*>)?.filterIsInstance<String>().orEmpty(),
-        updatedAtMs = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+        updatedAtMs = doc.getTimestamp("updated_at")?.toDate()?.time ?: 0L
     )
 
     /** Các playlist mình sở hữu (để mời cộng tác) và các playlist được người khác mời vào. */
@@ -767,7 +758,7 @@ internal class SocialCollabRepository(
                     .sortedByDescending { it.updatedAtMs }
             )
         }
-        val ownedReg = db.collection("playlists").whereEqualTo("ownerId", uid)
+        val ownedReg = db.collection("playlists").whereEqualTo("owner_id", uid)
             .addSnapshotListener { snap, error ->
                 if (error != null) return@addSnapshotListener
                 owned = snap?.documents.orEmpty().map { toCollabPlaylist(it) }
@@ -799,7 +790,7 @@ internal class SocialCollabRepository(
         check(targetUid != myUid) { "Bạn đã là Chủ của playlist này." }
         val ref = db.collection("playlists").document(playlistId)
         val snap = ref.get().await()
-        if (snap.getString("ownerId") != myUid) {
+        if (snap.getString("owner_id") != myUid) {
             throw LocalizedSocialException(
                 messageRes = R.string.social_err_owner_only_roles,
                 fallbackMessage = "Chỉ Chủ playlist mới được phân quyền."
@@ -810,7 +801,7 @@ internal class SocialCollabRepository(
             mapOf(
                 "members" to mapOf(targetUid to role.name),
                 "collaboratorIds" to FieldValue.arrayUnion(targetUid),
-                "updatedAt" to FieldValue.serverTimestamp()
+                "updated_at" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
         ).await()
@@ -820,13 +811,13 @@ internal class SocialCollabRepository(
     suspend fun removeCollaborator(playlistId: String, targetUid: String): Result<Unit> = runCatching {
         val myUid = currentUid ?: error("Chưa đăng nhập")
         val ref = db.collection("playlists").document(playlistId)
-        val ownerId = ref.get().await().getString("ownerId").orEmpty()
+        val ownerId = ref.get().await().getString("owner_id").orEmpty()
         check(targetUid != ownerId) { "Không thể xóa Chủ playlist." }
         check(myUid == ownerId || myUid == targetUid) { "Chỉ Chủ playlist mới được xóa người khác." }
         ref.update(
             FieldPath.of("members", targetUid), FieldValue.delete(),
             "collaboratorIds", FieldValue.arrayRemove(targetUid),
-            "updatedAt", FieldValue.serverTimestamp()
+            "updated_at", FieldValue.serverTimestamp()
         ).await()
     }
 
@@ -837,7 +828,7 @@ internal class SocialCollabRepository(
         )
         val ref = db.collection("playlists").document(playlistId)
         val snap = ref.get().await()
-        val ownerId = snap.getString("ownerId").orEmpty()
+        val ownerId = snap.getString("owner_id").orEmpty()
         val role = (snap.get("members") as? Map<*, *>)?.get(myUid) as? String
         val canEdit = myUid == ownerId ||
             CollaboratorRole.fromRaw(role).let { role != null && (it == CollaboratorRole.EDITOR || it == CollaboratorRole.OWNER) }
@@ -853,14 +844,14 @@ internal class SocialCollabRepository(
     suspend fun addTrackToCollaborativePlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
         requireEditor(playlistId).update(
             "songIds", FieldValue.arrayUnion(songId),
-            "updatedAt", FieldValue.serverTimestamp()
+            "updated_at", FieldValue.serverTimestamp()
         ).await()
     }
 
     suspend fun removeTrackFromCollaborativePlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
         requireEditor(playlistId).update(
             "songIds", FieldValue.arrayRemove(songId),
-            "updatedAt", FieldValue.serverTimestamp()
+            "updated_at", FieldValue.serverTimestamp()
         ).await()
     }
 }

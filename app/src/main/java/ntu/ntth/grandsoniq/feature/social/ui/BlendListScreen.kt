@@ -29,6 +29,9 @@ import ntu.ntth.grandsoniq.feature.social.data.*
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+
 private val Panel = BrowseDesign.Surface1
 private val Accent = BrowseDesign.Lime
 private val Muted = BrowseDesign.Muted
@@ -47,7 +50,7 @@ internal fun BlendListScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { BlendLibraryRepository() }
+    val repo = remember { BlendLibraryRepository(FirebaseAuth.getInstance(), FirebaseFirestore.getInstance()) }
     var loadFailed by remember { mutableStateOf(false) }
     val blends by remember { repo.observeMyBlends().catch { loadFailed = true } }
         .collectAsState(initial = null)
