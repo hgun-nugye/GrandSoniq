@@ -558,17 +558,18 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `expired downloaded song streams when online`() {
+    fun `expired downloaded song streams online and cannot resume after disconnect`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val bridge = FakeMediaPlaybackBridge()
+        var online = true
         val controller = PlaybackController(
             mediaBridge = bridge,
             sleepTimerManager = SleepTimerManager(scope),
             scope = scope,
             localAudioPathResolver = { "/data/user/0/app/files/offline_music/s1.mp3" },
-            isNetworkOnline = { true },
+            isNetworkOnline = { online },
             offlinePlaybackAccessChecker = {
-                OfflinePlaybackAccess(OfflinePlaybackResult.PremiumExpired, isOnline = true, serverVerified = true)
+                OfflinePlaybackAccess(OfflinePlaybackResult.PremiumExpired, isOnline = online, serverVerified = online)
             }
         )
 
@@ -578,6 +579,13 @@ class PlaybackControllerTest {
         assertTrue(controller.snapshot.value.isPlaying)
         assertEquals(ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_EXPIRED,
             controller.snapshot.value.offlinePlaybackNotice)
+        controller.togglePlayPause()
+        online = false
+        controller.togglePlayPause()
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertEquals(1, bridge.loadedTracks.size)
+        assertEquals(ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED,
+            controller.snapshot.value.downloadPlaybackBlock)
         scope.cancel()
     }
 
@@ -717,7 +725,10 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `only GrandSoniq downloads require the MediaSession offline gate`() {
+    fun `downloaded and buffered catalog tracks require entitlement offline but device files do not`() {
+        assertTrue(PlaybackController.requiresOfflineEntitlement("song", "https://cdn/song.mp3", online = false))
+        assertFalse(PlaybackController.requiresOfflineEntitlement("song", "https://cdn/song.mp3", online = true))
+        assertFalse(PlaybackController.requiresOfflineEntitlement("local_42", "file:///music/song.mp3", online = false))
         assertTrue(PlaybackController.isPremiumDownloadSource("download", "file:///offline/song.mp3"))
         assertFalse(PlaybackController.isPremiumDownloadSource("download", "https://cdn/song.mp3"))
         assertFalse(PlaybackController.isPremiumDownloadSource("local_42", "file:///music/song.mp3"))

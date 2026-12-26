@@ -599,7 +599,7 @@ class PlaybackController internal constructor(
             if (previewLimit != null && current.currentPositionMs >= previewLimit) {
                 seekTo(0L)
             }
-            if (activeTrackUsesLocalFile) {
+            if (activeTrackUsesLocalFile || !isNetworkOnline()) {
                 val idx = current.currentIndex.takeIf { it in current.queue.indices } ?: 0
                 loadResolvedTrack(
                     song = song,
@@ -1647,6 +1647,10 @@ class PlaybackController internal constructor(
 
         internal fun isPremiumDownloadSource(songId: String, uri: String): Boolean =
             isLocalPlayableUri(uri) && !isDeviceLocalSource(songId, uri)
+
+        internal fun requiresOfflineEntitlement(songId: String, uri: String, online: Boolean): Boolean =
+            songId != DEMO_AD_MEDIA_ID && !isDeviceLocalSource(songId, uri) &&
+                (!online || isPremiumDownloadSource(songId, uri))
 
         private fun isDeviceLocalSource(songId: String, uri: String): Boolean =
             songId.startsWith("local_") || uri.trim().startsWith("content:", ignoreCase = true)

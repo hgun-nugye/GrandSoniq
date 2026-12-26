@@ -33,7 +33,7 @@ import ntu.ntth.grandsoniq.core.network.toUserSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal data class PremiumAccount(val uid: String, val isPremium: Boolean)
+internal data class PremiumAccount(val uid: String, val isPremium: Boolean, val offlineUntil: Long)
 
 @Singleton
 class BillingRepository @Inject constructor(
@@ -202,8 +202,14 @@ class BillingRepository @Inject constructor(
         now: Long = System.currentTimeMillis(),
         serverVerified: Boolean = false
     ): OfflinePlaybackAccess {
-        val cache = cachedOfflinePlayback
-        val result = checkOfflinePlayback(now, auth.currentUser?.uid, cache)
+        val uid = auth.currentUser?.uid
+        val account = _premiumAccount.value
+        val cache = cachedOfflinePlayback?.let {
+            if (account?.uid == it.uid && account.offlineUntil < it.premiumUntil) {
+                it.copy(premiumUntil = account.offlineUntil)
+            } else it
+        }
+        val result = checkOfflinePlayback(now, uid, cache)
         return OfflinePlaybackAccess(
             result = result,
             isOnline = networkMonitor.currentStatus().isOnline,
@@ -219,7 +225,8 @@ class BillingRepository @Inject constructor(
     private fun updatePremiumAccount(uid: String, user: User?): AccountAccessSummary {
         val summary = PermissionChecker.summarize(user)
         _accessSummary.value = summary
-        _premiumAccount.value = PremiumAccount(uid, summary.hasEffectivePremium)
+        _premiumAccount.value = PremiumAccount(uid, summary.hasEffectivePremium, summary.offlinePremiumUntil() ?: 0L)
+        _offlinePlaybackAccess.value = currentOfflinePlaybackAccess()
         return summary
     }
 
