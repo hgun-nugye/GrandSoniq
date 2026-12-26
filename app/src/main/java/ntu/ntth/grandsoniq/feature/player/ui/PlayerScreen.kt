@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -73,10 +74,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,6 +88,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -550,6 +554,7 @@ fun PlayerScreen(
     val base by animateColorAsState(targetColor, tween(360), label = "Now Playing cover color")
     val videoUrl = song?.shortVideoUrl?.trim().orEmpty()
     val scrollState = rememberScrollState()
+    var useVinylDisc by rememberSaveable { mutableStateOf(true) }
     val isScreenVisible = animatedVisibilityScope == null ||
         animatedVisibilityScope.transition.targetState == EnterExitState.Visible
     Box(
@@ -651,20 +656,83 @@ fun PlayerScreen(
                         .padding(horizontal = PlayerDesign.Gutter).aspectRatio(1f)
                 )
             } else {
-                GrandSoniqArtwork(
-                    url = song.coverUrl,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = 12.dp)
                         .padding(horizontal = PlayerDesign.Gutter)
-                        .aspectRatio(1f)
-                        .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
-                        .dropShadow(
-                            PlayerDesign.CoverShape,
-                            Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
-                        ),
-                    shape = PlayerDesign.CoverShape,
-                    fallbackIcon = GrandSoniqIcons.MusicNote,
-                    iconSizeFraction = 0.34f
-                )
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = useVinylDisc,
+                        transitionSpec = {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        },
+                        label = "PlayerArtworkStyle",
+                        modifier = Modifier.fillMaxSize()
+                    ) { showVinyl ->
+                        if (showVinyl) {
+                            VinylDiscArtwork(
+                                songId = song.id,
+                                coverUrl = song.coverUrl,
+                                isPlaying = state.isPlaying && isScreenVisible,
+                                base = base,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
+                            )
+                        } else {
+                            GrandSoniqArtwork(
+                                url = song.coverUrl,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
+                                    .dropShadow(
+                                        PlayerDesign.CoverShape,
+                                        Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
+                                    ),
+                                shape = PlayerDesign.CoverShape,
+                                fallbackIcon = GrandSoniqIcons.MusicNote,
+                                iconSizeFraction = 0.34f
+                            )
+                        }
+                    }
+                    val toggleDesc = stringResource(R.string.player_artwork_toggle_desc)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = toggleDesc,
+                                onClick = { useVinylDisc = !useVinylDisc }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("player_artwork_mode_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Album,
+                            contentDescription = toggleDesc,
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (useVinylDisc) R.string.player_artwork_cover_mode
+                                else R.string.player_artwork_vinyl_mode
+                            ),
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             val fallbackArtistName = stringResource(R.string.common_artist)
@@ -1687,6 +1755,186 @@ private fun PlayerScreenMultiArtistCreditsPreview() {
         ),
         hasSyncedLyrics = true,
         activeLyricIndex = 1
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        PlayerScreen(
+            state = state,
+            onCollapse = {},
+            onOpenMenu = {},
+            onTogglePlayPause = {},
+            onSeekTo = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onToggleFavorite = {},
+            onOpenLyrics = {},
+            onOpenSleepTimer = {},
+            onOpenQueue = {},
+            onArtistClick = {}
+        )
+    }
+}
+
+@Composable
+private fun VinylDiscArtwork(
+    songId: String,
+    coverUrl: String,
+    isPlaying: Boolean,
+    base: Color,
+    modifier: Modifier = Modifier
+) {
+    val rotation = remember(songId) { Animatable(0f) }
+
+    LaunchedEffect(songId, isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        while (isActive) {
+            val startAngle = rotation.value % 360f
+            rotation.snapTo(startAngle)
+            rotation.animateTo(
+                targetValue = startAngle + 360f,
+                animationSpec = tween(durationMillis = 16_000, easing = LinearEasing)
+            )
+        }
+    }
+
+    val labelRingColor = remember(base) {
+        lerp(base, Color.White, 0.25f).copy(alpha = 0.45f)
+    }
+
+    Box(
+        modifier = modifier
+            .padding(6.dp)
+            .dropShadow(
+                CircleShape,
+                Shadow(
+                    radius = 44.dp,
+                    color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.62f),
+                    offset = DpOffset(0.dp, 20.dp)
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .graphicsLayer { rotationZ = rotation.value }
+                .drawWithCache {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = size.minDimension / 2f
+                    val bodyBrush = Brush.radialGradient(
+                        0f to Color(0xFF1C1C22),
+                        0.55f to Color(0xFF141418),
+                        0.82f to Color(0xFF0E0E12),
+                        1f to Color(0xFF0A0A0D),
+                        center = center,
+                        radius = radius
+                    )
+                    val grooveStroke = Stroke(width = 1.dp.toPx())
+                    val rimStroke = Stroke(width = 2.dp.toPx())
+                    val accentRingStroke = Stroke(width = 1.5.dp.toPx())
+                    val grooveFractions = floatArrayOf(
+                        0.54f, 0.58f, 0.62f, 0.66f, 0.70f, 0.74f,
+                        0.78f, 0.82f, 0.86f, 0.90f, 0.94f
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = bodyBrush, radius = radius, center = center)
+                        grooveFractions.forEachIndexed { idx, frac ->
+                            val alpha = if (idx % 2 == 0) 0.085f else 0.045f
+                            drawCircle(
+                                color = Color.White.copy(alpha = alpha),
+                                radius = radius * frac,
+                                center = center,
+                                style = grooveStroke
+                            )
+                        }
+                        drawCircle(
+                            color = base.copy(alpha = 0.30f),
+                            radius = radius * 0.575f,
+                            center = center,
+                            style = accentRingStroke
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.14f),
+                            radius = (radius - 1.dp.toPx()).coerceAtLeast(1f),
+                            center = center,
+                            style = rimStroke
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            GrandSoniqArtwork(
+                url = coverUrl,
+                modifier = Modifier
+                    .fillMaxSize(0.56f)
+                    .border(2.dp, labelRingColor, CircleShape),
+                shape = CircleShape,
+                fallbackIcon = GrandSoniqIcons.MusicNote,
+                iconSizeFraction = 0.38f
+            )
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B2B32))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0A0A0D))
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .drawWithCache {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val sheenBrush = Brush.sweepGradient(
+                        0.00f to Color.Transparent,
+                        0.09f to Color.White.copy(alpha = 0.13f),
+                        0.16f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        0.59f to Color.White.copy(alpha = 0.11f),
+                        0.66f to Color.Transparent,
+                        1.00f to Color.Transparent,
+                        center = center
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = sheenBrush)
+                    }
+                }
+        )
+    }
+}
+
+@Preview(name = "Đĩa quay Vinyl", widthDp = 390, heightDp = 840)
+@Composable
+private fun PlayerScreenVinylDiscPreview() {
+    val sampleSong = Song(
+        id = "s_preview_vinyl",
+        title = "Sống Cho Hết Đời Thanh Xuân",
+        artistId = "art_1",
+        artistName = "Bùi Công Nam",
+        duration = 245_000L
+    )
+    val state = PlayerUiState(
+        currentSong = sampleSong,
+        queue = listOf(sampleSong),
+        currentIndex = 0,
+        isPlaying = true,
+        isShuffle = false,
+        currentPositionMs = 45_000L,
+        durationMs = 245_000L,
+        progress = 45_000f / 245_000f,
+        sourceTitle = "Đường về nhà",
+        isFavorite = true
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
         PlayerScreen(

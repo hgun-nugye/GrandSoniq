@@ -2702,6 +2702,9 @@
     <string name="home_banner_premium_chip_ai">AI Playlist</string>
     <string name="home_banner_premium_more_benefits">+%1$d quyền lợi khác</string>
     <string name="home_banner_premium_all_benefits_note">%1$d đặc quyền Premium</string>
+    <string name="player_artwork_vinyl_mode">Đĩa quay</string>
+    <string name="player_artwork_cover_mode">Ảnh bìa</string>
+    <string name="player_artwork_toggle_desc">Chuyển kiểu hiển thị đĩa quay hoặc ảnh bìa</string>
     <string name="gov_media_upload_image_success">Đã tải ảnh lên thành công</string>
     <string name="gov_media_upload_video_success">Đã tải video lên thành công</string>
     <string name="gov_media_preview_tap_hint">Nhấn để xem ảnh demo rõ nét</string>
