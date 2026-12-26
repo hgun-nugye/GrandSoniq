@@ -2690,4 +2690,7 @@
     <string name="home_banner_premium_chip_ai">AI Playlist</string>
     <string name="home_banner_premium_more_benefits">+%1$d more benefits</string>
     <string name="home_banner_premium_all_benefits_note">%1$d Premium perks</string>
+    <string name="player_artwork_vinyl_mode">Vinyl</string>
+    <string name="player_artwork_cover_mode">Cover</string>
+    <string name="player_artwork_toggle_desc">Switch between vinyl disc and cover art</string>
 </resources>

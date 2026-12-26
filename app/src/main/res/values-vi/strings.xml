@@ -2690,4 +2690,7 @@
     <string name="home_banner_premium_chip_ai">AI Playlist</string>
     <string name="home_banner_premium_more_benefits">+%1$d quyền lợi khác</string>
     <string name="home_banner_premium_all_benefits_note">%1$d đặc quyền Premium</string>
+    <string name="player_artwork_vinyl_mode">Đĩa quay</string>
+    <string name="player_artwork_cover_mode">Ảnh bìa</string>
+    <string name="player_artwork_toggle_desc">Chuyển kiểu hiển thị đĩa quay hoặc ảnh bìa</string>
 </resources>
