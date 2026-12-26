@@ -93,6 +93,7 @@ import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.feature.governance.ui.UploadedImageDemoCard
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -327,10 +328,15 @@ internal fun ProfileScreenContent(
     val isPublisherMode = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
     val isArtistMode = !isAdminOrEditor && !isPublisherMode && AdminRole.ARTIST in accessSummary.adminRoles
     val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
+    val primaryPublisher = user?.primaryPublisher
+        ?: ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
+            accessSummary.representedPublishers,
+            user?.displayName.orEmpty()
+        )
     val displayName = when {
         isArtistMode -> state.linkedArtists.firstOrNull()?.name?.ifBlank { user?.displayName.orEmpty() }
             ?: user?.displayName.orEmpty()
-        isPublisherMode -> accessSummary.representedPublishers.firstOrNull()?.name?.ifBlank { user?.displayName.orEmpty() }
+        isPublisherMode -> primaryPublisher?.name?.ifBlank { user?.displayName.orEmpty() }
             ?: user?.displayName.orEmpty()
         else -> user?.displayName.orEmpty()
     }.ifBlank { stringResource(R.string.settings_account_fallback) }
@@ -624,6 +630,7 @@ internal fun ProfileScreenContent(
                 val linkedArtist = state.linkedArtists.firstOrNull()
                 if (isPublisherMode) {
                     val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryPublisher?.logoUrl,
                         accessSummary.representedPublishers.firstOrNull {
                             !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
                         }?.logoUrl,
@@ -1989,7 +1996,7 @@ internal fun LazyListScope.profilePendingSubmissionsSection(
                         url = sub.coverUrl,
                         modifier = Modifier.size(44.dp),
                         shape = RoundedCornerShape(6.dp),
-                        fallbackIcon = GrandSoniqIcons.MusicNote
+                        fallbackIcon = if (sub.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -2565,7 +2572,7 @@ private fun ArtistProfileEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onClick = { runCatching { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                         enabled = !isUploading && !isSaving,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -2573,7 +2580,7 @@ private fun ArtistProfileEditDialog(
                         Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                     }
                     OutlinedButton(
-                        onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onClick = { runCatching { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                         enabled = !isUploading && !isSaving,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -2584,6 +2591,18 @@ private fun ArtistProfileEditDialog(
                 if (isUploading) {
                     Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
                 }
+                UploadedImageDemoCard(
+                    imageUrl = avatarUrl,
+                    label = stringResource(R.string.gov_pick_avatar_btn),
+                    isCircle = true,
+                    onClear = { avatarUrl = "" }
+                )
+                UploadedImageDemoCard(
+                    imageUrl = coverUrl,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    isWide = true,
+                    onClear = { coverUrl = "" }
+                )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

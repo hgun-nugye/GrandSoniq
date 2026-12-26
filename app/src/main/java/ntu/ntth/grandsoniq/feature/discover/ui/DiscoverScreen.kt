@@ -879,13 +879,12 @@ private fun DiscoverSongRow(
             }
             song.publisher?.takeIf { it.name.isNotBlank() }?.let { publisher ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (publisher.logoUrl.isNotBlank()) {
-                        Artwork(publisher.logoUrl, Modifier.size(14.dp), CircleShape)
-                        Spacer(Modifier.width(5.dp))
-                    } else if (publisher.name.equals("GrandSoniq", ignoreCase = true)) {
-                        Image(painterResource(R.drawable.logo), null, Modifier.size(14.dp).clip(CircleShape))
-                        Spacer(Modifier.width(5.dp))
-                    }
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = publisher.name,
+                        logoUrl = publisher.logoUrl,
+                        size = 16.dp
+                    )
+                    Spacer(Modifier.width(5.dp))
                     Text(publisher.name, color = Muted, fontSize = 11.sp, lineHeight = 14.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

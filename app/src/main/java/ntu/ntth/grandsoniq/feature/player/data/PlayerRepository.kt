@@ -289,13 +289,11 @@ class PlayerRepositoryImpl private constructor(
                 coroutineScope {
                     val publisherDeferred = async {
                         val embedded = song.publisher
-                        val targetPublisherId = song.publisherId.trim().ifBlank { embedded?.id.orEmpty().trim() }
-                        if (embedded != null && !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(embedded.logoUrl)) {
-                            embedded
-                        } else if (targetPublisherId.isNotBlank()) {
+                        val targetPublisherId = song.publisherId.trim()
+                        if (targetPublisherId.isNotBlank()) {
                             catalogHydrator.fetchPublisherById(targetPublisherId) ?: embedded
                         } else {
-                            embedded
+                            null
                         }
                     }
                     val freshCredits = if (song.id.isNotBlank() && !song.id.startsWith("local_")) {

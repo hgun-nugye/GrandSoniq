@@ -594,6 +594,13 @@ class AccessControlTest {
         assertEquals(DemoRoleAccounts.DEMO_PASSWORD, artistPreset.password)
         assertEquals(ntu.ntth.grandsoniq.R.string.demo_role_artist, artistPreset.roleBadgeRes)
         assertFalse(artistPreset.isGuestMode)
+
+        val denPreset = DemoRoleAccounts.presets.firstOrNull { it.id == "artist_den_vau" }
+        assertTrue(denPreset != null)
+        assertEquals("denvau@grandsoniq.demo", denPreset!!.email)
+        assertEquals(DemoRoleAccounts.DEMO_PASSWORD, denPreset.password)
+        assertEquals(ntu.ntth.grandsoniq.R.string.demo_role_artist, denPreset.roleBadgeRes)
+        assertFalse(denPreset.isGuestMode)
     }
 
     @Test

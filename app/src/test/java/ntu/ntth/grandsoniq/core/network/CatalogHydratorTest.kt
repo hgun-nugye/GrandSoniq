@@ -8,6 +8,7 @@ import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -154,8 +155,8 @@ class CatalogHydratorTest {
             appName = "GrandSoniq"
         )
 
-        assertEquals("GrandSoniq", unnamed.name)
-        assertEquals("GrandSoniq", legacyVsong.name)
-        assertEquals("VMUSIC Entertainment", realPub.name)
+        assertNull(unnamed)
+        assertEquals("GrandSoniq", legacyVsong?.name)
+        assertEquals("VMUSIC Entertainment", realPub?.name)
     }
 }

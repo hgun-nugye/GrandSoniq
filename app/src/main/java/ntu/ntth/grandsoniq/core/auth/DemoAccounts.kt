@@ -68,6 +68,16 @@ object DemoRoleAccounts {
             descriptionRes = R.string.demo_artist_desc
         ),
         DemoRoleAccount(
+            id = "artist_den_vau",
+            labelRes = R.string.demo_artist_den_label,
+            tierBadgeRes = null,
+            roleBadgeRes = R.string.demo_role_artist,
+            statusBadgeRes = null,
+            email = "denvau@grandsoniq.demo",
+            password = DEMO_PASSWORD,
+            descriptionRes = R.string.demo_artist_den_desc
+        ),
+        DemoRoleAccount(
             id = "publisher_premium",
             labelRes = R.string.demo_publisher_label,
             tierBadgeRes = null,

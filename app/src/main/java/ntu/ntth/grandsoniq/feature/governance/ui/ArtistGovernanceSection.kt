@@ -133,6 +133,7 @@ internal fun ArtistGovernanceSection(
     onSubmitSong: (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, albumId: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
     onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
     onSubmitAlbum: (artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
+    onUpdateAlbum: (albumId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit = { _, _, _, _ -> },
     onSubmitAlbumSong: suspend (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String> = { _, _, _, _, _, _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onDeleteSong: (songId: String, title: String) -> Unit = { _, _ -> },
     onEnsureCollaboratorArtist: suspend (name: String) -> Result<Artist> = { Result.failure(UnsupportedOperationException()) },
@@ -169,12 +170,14 @@ internal fun ArtistGovernanceSection(
         mutableStateOf(selectedArtist.coverUrl)
     }
 
-    var songMode by remember { mutableStateOf(initialSongMode) }
+    var songMode by rememberSaveable(selectedArtist.artistId) { mutableStateOf(initialSongMode) }
     var songTitle by remember { mutableStateOf("") }
     var songTitleError by remember { mutableStateOf<String?>(null) }
     var songLyrics by remember { mutableStateOf("") }
-    var editingSongId by remember { mutableStateOf<String?>(null) }
+    var editingSongId by rememberSaveable(selectedArtist.artistId) { mutableStateOf<String?>(null) }
+    var editingAlbumId by rememberSaveable(selectedArtist.artistId) { mutableStateOf<String?>(null) }
     var albumTitle by remember { mutableStateOf("") }
+    var albumTitleError by remember { mutableStateOf<String?>(null) }
     val genreOptions = remember(catalogOptions.genres) {
         catalogOptions.genres.ifEmpty { DEFAULT_GENRES }
     }
@@ -232,6 +235,7 @@ internal fun ArtistGovernanceSection(
             songLyrics = saved.songLyrics
             lyricsLoadedFileName = saved.lyricsLoadedFileName
             editingSongId = saved.editingSongId.ifBlank { null }
+            editingAlbumId = saved.editingAlbumId.ifBlank { null }
             albumTitle = saved.albumTitle
             if (saved.selectedGenreId.isNotBlank() && genreOptions.any { it.first == saved.selectedGenreId }) {
                 selectedGenreId = saved.selectedGenreId
@@ -259,6 +263,7 @@ internal fun ArtistGovernanceSection(
         songLyrics,
         lyricsLoadedFileName,
         editingSongId,
+        editingAlbumId,
         albumTitle,
         selectedGenreId,
         selectedAlbumId,
@@ -278,6 +283,7 @@ internal fun ArtistGovernanceSection(
             songLyrics = songLyrics,
             lyricsLoadedFileName = lyricsLoadedFileName,
             editingSongId = editingSongId.orEmpty(),
+            editingAlbumId = editingAlbumId.orEmpty(),
             albumTitle = albumTitle,
             selectedGenreId = selectedGenreId,
             selectedAlbumId = selectedAlbumId,
@@ -592,7 +598,7 @@ internal fun ArtistGovernanceSection(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClick = { runCatching { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     enabled = !isUploadingMedia,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
@@ -600,7 +606,7 @@ internal fun ArtistGovernanceSection(
                     Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
                 OutlinedButton(
-                    onClick = { profileCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClick = { runCatching { profileCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     enabled = !isUploadingMedia,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
@@ -608,6 +614,18 @@ internal fun ArtistGovernanceSection(
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
             }
+            UploadedImageDemoCard(
+                imageUrl = avatarUrlInput,
+                label = stringResource(R.string.gov_pick_avatar_btn),
+                isCircle = true,
+                onClear = { avatarUrlInput = "" }
+            )
+            UploadedImageDemoCard(
+                imageUrl = coverUrlInput,
+                label = stringResource(R.string.gov_pick_cover_btn),
+                isWide = true,
+                onClear = { coverUrlInput = "" }
+            )
             if (isUploadingMedia) {
                 Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
             }
@@ -647,6 +665,9 @@ internal fun ArtistGovernanceSection(
                     TextButton(
                         onClick = {
                             editingSongId = null
+                            editingAlbumId = null
+                            songTitleError = null
+                            albumTitleError = null
                             selectedAlbumId = ""
                             albumTitle = ""
                             albumSongIds = emptyList()
@@ -666,7 +687,11 @@ internal fun ArtistGovernanceSection(
                 GovernanceChip(
                     label = stringResource(R.string.gov_artist_song_tab),
                     selected = songMode,
-                    onClick = { songMode = true }
+                    onClick = {
+                        songMode = true
+                        editingAlbumId = null
+                        albumTitleError = null
+                    }
                 )
                 GovernanceChip(
                     label = stringResource(R.string.gov_artist_album_tab),
@@ -674,6 +699,7 @@ internal fun ArtistGovernanceSection(
                     onClick = {
                         songMode = false
                         editingSongId = null
+                        songTitleError = null
                     }
                 )
             }
@@ -779,13 +805,18 @@ internal fun ArtistGovernanceSection(
                     }
                 }
                 OutlinedButton(
-                    onClick = { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClick = { runCatching { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     enabled = !isUploadingMedia && !isUploadingVideo,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                UploadedImageDemoCard(
+                    imageUrl = itemCoverUrl,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    onClear = { itemCoverUrl = "" }
+                )
                 ShortVideoCanvasPicker(
                     shortVideoUrl = shortVideoUrl,
                     durationMs = shortVideoDurationMs,
@@ -941,31 +972,27 @@ internal fun ArtistGovernanceSection(
                     catalogOptions = catalogOptions,
                     genreOptions = genreOptions,
                     albumTitle = albumTitle,
-                    onAlbumTitleChange = { albumTitle = it },
+                    onAlbumTitleChange = {
+                        albumTitle = it
+                        if (albumTitleError != null && it.isNotBlank()) albumTitleError = null
+                    },
                     albumCoverUrl = itemCoverUrl,
                     albumSongIds = albumSongIds,
                     onAlbumSongIdsChange = { albumSongIds = it },
-                    shortVideoUrl = shortVideoUrl,
-                    shortVideoName = shortVideoName,
-                    shortVideoDurationMs = shortVideoDurationMs,
-                    shortVideoError = shortVideoError,
+                    isEditing = editingAlbumId != null,
+                    albumTitleError = albumTitleError,
+                    onCancelEdit = {
+                        editingAlbumId = null
+                        albumTitle = ""
+                        albumTitleError = null
+                        itemCoverUrl = ""
+                        albumSongIds = emptyList()
+                        showRestoredDraftBanner = false
+                        clearArtistStudioDraft(context, selectedArtist.artistId)
+                    },
                     isUploadingMedia = isUploadingMedia || isAnyAudioUploading,
-                    isUploadingVideo = isUploadingVideo,
                     onPickAlbumCover = { runCatching { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                    onPickShortVideo = {
-                        shortVideoError = null
-                        runCatching {
-                            shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                        }.onFailure { err ->
-                            shortVideoError = err.localizedMessage ?: resources.getString(R.string.cloudinary_err_video_unreadable)
-                        }
-                    },
-                    onClearShortVideo = {
-                        shortVideoUrl = ""
-                        shortVideoName = ""
-                        shortVideoDurationMs = 0L
-                        shortVideoError = null
-                    },
+                    onClearAlbumCover = { itemCoverUrl = "" },
                     onUploadImage = onUploadImage,
                     onUploadAudio = onUploadAudio,
                     onUploadShortVideo = onUploadShortVideo,
@@ -973,15 +1000,22 @@ internal fun ArtistGovernanceSection(
                     onSubmitAlbumSong = onSubmitAlbumSong,
                     artistOptions = artistOptions,
                     onEnsureCollaboratorArtist = resolveOrCreateTypedArtist,
-                    onSubmitAlbum = {
-                        onSubmitAlbum(selectedArtist.artistId, albumTitle, itemCoverUrl, albumSongIds)
+                    onSubmitAlbum = { resolvedCoverUrl ->
+                        if (albumTitle.trim().isBlank()) {
+                            albumTitleError = resources.getString(R.string.gov_err_album_title_required)
+                            return@AlbumSubmissionForm
+                        }
+                        albumTitleError = null
+                        val activeAlbumEditId = editingAlbumId
+                        if (activeAlbumEditId != null) {
+                            onUpdateAlbum(activeAlbumEditId, albumTitle.trim(), resolvedCoverUrl, albumSongIds)
+                            editingAlbumId = null
+                        } else {
+                            onSubmitAlbum(selectedArtist.artistId, albumTitle.trim(), resolvedCoverUrl, albumSongIds)
+                        }
                         albumTitle = ""
                         itemCoverUrl = ""
                         albumSongIds = emptyList()
-                        shortVideoUrl = ""
-                        shortVideoName = ""
-                        shortVideoDurationMs = 0L
-                        shortVideoError = null
                         showRestoredDraftBanner = false
                         clearArtistStudioDraft(context, selectedArtist.artistId)
                     }
@@ -1178,6 +1212,50 @@ internal fun ArtistGovernanceSection(
                                     )
                                 }
                             }
+                        } else if (sub.type == "album" && sub.moderationStatus != ModerationStatus.REMOVED) {
+                            var menuExpanded by remember(sub.id) { mutableStateOf(false) }
+                            val matchedAlbum = catalogOptions.albums.firstOrNull { it.id == sub.id }
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.MoreVert,
+                                        contentDescription = stringResource(R.string.common_more_options),
+                                        tint = GrandSoniqTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = GrandSoniqPanel
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.gov_edit_item),
+                                                color = GrandSoniqTextPrimary,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            songMode = false
+                                            editingSongId = null
+                                            songTitleError = null
+                                            editingAlbumId = sub.id
+                                            albumTitle = matchedAlbum?.title ?: sub.title
+                                            albumTitleError = null
+                                            itemCoverUrl = matchedAlbum?.coverUrl?.ifBlank { sub.coverUrl } ?: sub.coverUrl
+                                            albumSongIds = sub.songIds
+                                                .ifEmpty { matchedAlbum?.songIds.orEmpty() }
+                                                .ifEmpty { sub.albumTracks.map { it.id } }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1238,15 +1316,12 @@ private fun AlbumSubmissionForm(
     albumCoverUrl: String,
     albumSongIds: List<String>,
     onAlbumSongIdsChange: (List<String>) -> Unit,
-    shortVideoUrl: String,
-    shortVideoName: String,
-    shortVideoDurationMs: Long,
-    shortVideoError: String? = null,
+    isEditing: Boolean = false,
+    albumTitleError: String? = null,
+    onCancelEdit: () -> Unit = {},
     isUploadingMedia: Boolean,
-    isUploadingVideo: Boolean,
     onPickAlbumCover: () -> Unit,
-    onPickShortVideo: () -> Unit,
-    onClearShortVideo: () -> Unit,
+    onClearAlbumCover: () -> Unit = {},
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
@@ -1266,11 +1341,11 @@ private fun AlbumSubmissionForm(
     ) -> Result<String>,
     artistOptions: List<Artist> = catalogOptions.artists,
     onEnsureCollaboratorArtist: suspend (name: String) -> Result<Artist> = { Result.failure(UnsupportedOperationException()) },
-    onSubmitAlbum: () -> Unit
+    onSubmitAlbum: (resolvedCoverUrl: String) -> Unit
 ) {
     val audioPreviewState = rememberGovernanceAudioPreviewState()
     var createdAlbumSongs by remember(selectedArtist.artistId) { mutableStateOf<List<Song>>(emptyList()) }
-    var showInlineTrackUploader by remember(selectedArtist.artistId) { mutableStateOf(false) }
+    var showInlineTrackUploader by rememberSaveable(selectedArtist.artistId) { mutableStateOf(false) }
 
     val submittedArtistSongs = remember(submissions, selectedArtist.artistId) {
         submissions.filter { it.type == "song" }.map { sub ->
@@ -1358,30 +1433,44 @@ private fun AlbumSubmissionForm(
 
     OutlinedButton(
         onClick = onPickAlbumCover,
-            enabled = !isUploadingMedia && !isUploadingVideo,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-        }
-        ShortVideoCanvasPicker(
-            shortVideoUrl = shortVideoUrl,
-            durationMs = shortVideoDurationMs,
-            displayName = shortVideoName,
-            isUploading = isUploadingVideo,
-            onPickVideo = onPickShortVideo,
-            onClearVideo = onClearShortVideo,
-            errorMessage = shortVideoError
-        )
-        if (isUploadingMedia) {
-            Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-        }
-        PrimaryActionButton(
-            text = stringResource(R.string.gov_submit_album_btn),
-            enabled = albumTitle.isNotBlank() && !isUploadingMedia,
-            onClick = onSubmitAlbum
+        enabled = !isUploadingMedia,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+    }
+    UploadedImageDemoCard(
+        imageUrl = albumCoverUrl,
+        label = stringResource(R.string.gov_pick_cover_btn),
+        onClear = onClearAlbumCover
+    )
+    if (isUploadingMedia) {
+        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+    }
+    if (!albumTitleError.isNullOrBlank()) {
+        Text(
+            text = albumTitleError,
+            color = GrandSoniqError,
+            fontSize = 12.sp
         )
     }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        PrimaryActionButton(
+            text = stringResource(if (isEditing) R.string.gov_pub_edit_album_btn else R.string.gov_submit_album_btn),
+            enabled = !isUploadingMedia && (isEditing || albumTitle.isNotBlank()),
+            onClick = { onSubmitAlbum(autoAlbumCover) },
+            modifier = Modifier.weight(1f)
+        )
+        if (isEditing) {
+            OutlinedButton(
+                onClick = onCancelEdit,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
+            }
+        }
+    }
+}
 
     @Composable
     private fun InlineAlbumTrackUploader(
@@ -1550,13 +1639,18 @@ private fun AlbumSubmissionForm(
                     }
                 }
                 OutlinedButton(
-                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onClick = { runCatching { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     enabled = !uploadingMedia && !uploadingVideo,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                UploadedImageDemoCard(
+                    imageUrl = coverUrl,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    onClear = { coverUrl = "" }
+                )
                 ShortVideoCanvasPicker(
                     shortVideoUrl = videoUrl,
                     durationMs = videoDurationMs,
@@ -1675,6 +1769,7 @@ private data class ArtistStudioDraft(
     val songLyrics: String = "",
     val lyricsLoadedFileName: String = "",
     val editingSongId: String = "",
+    val editingAlbumId: String = "",
     val albumTitle: String = "",
     val selectedGenreId: String = "",
     val selectedAlbumId: String = "",
@@ -1689,6 +1784,7 @@ private data class ArtistStudioDraft(
     fun hasContent(): Boolean =
         songTitle.isNotBlank() ||
             songLyrics.isNotBlank() ||
+            editingAlbumId.isNotBlank() ||
             albumTitle.isNotBlank() ||
             albumSongIds.isNotEmpty() ||
             itemCoverUrl.isNotBlank() ||
@@ -1735,6 +1831,7 @@ private fun readArtistStudioDraft(context: Context, artistId: String): ArtistStu
             songLyrics = obj.optString("song_lyrics", ""),
             lyricsLoadedFileName = obj.optString("lyrics_loaded_file_name", ""),
             editingSongId = obj.optString("editing_song_id", ""),
+            editingAlbumId = obj.optString("editing_album_id", ""),
             albumTitle = obj.optString("album_title", ""),
             selectedGenreId = obj.optString("selected_genre_id", ""),
             selectedAlbumId = obj.optString("selected_album_id", ""),
@@ -1767,6 +1864,7 @@ private fun saveArtistStudioDraft(context: Context, artistId: String, draft: Art
             put("song_lyrics", draft.songLyrics)
             put("lyrics_loaded_file_name", draft.lyricsLoadedFileName)
             put("editing_song_id", draft.editingSongId)
+            put("editing_album_id", draft.editingAlbumId)
             put("album_title", draft.albumTitle)
             put("selected_genre_id", draft.selectedGenreId)
             put("selected_album_id", draft.selectedAlbumId)

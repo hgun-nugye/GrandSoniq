@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.social.viewmodel
 
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamTrack
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,6 +42,8 @@ import ntu.ntth.grandsoniq.feature.social.data.BlendSession
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoomCode
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamSessionStore
 import ntu.ntth.grandsoniq.feature.social.data.SocialCollabRepository
 import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
@@ -98,7 +101,8 @@ internal class SocialViewModel private constructor(
     private val onUpdatePrivateListening: suspend (Boolean) -> Unit,
     private val collabRepository: SocialCollabRepository = SocialCollabRepository(),
     private val appLocaleManager: AppLocaleManager? = null,
-    private val accessControlManager: AccessControlManager? = null
+    private val accessControlManager: AccessControlManager? = null,
+    private val liveJamStore: LiveJamSessionStore = LiveJamSessionStore()
 ) : ViewModel() {
 
     @Inject
@@ -108,7 +112,8 @@ internal class SocialViewModel private constructor(
         socialRepository: SocialRepository,
         userNotificationRepository: UserNotificationRepository,
         appLocaleManager: AppLocaleManager,
-        accessControlManager: AccessControlManager
+        accessControlManager: AccessControlManager,
+        liveJamStore: LiveJamSessionStore
     ) : this(
         privacyLookup = object : SocialPrivacyLookup {
             override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
@@ -139,7 +144,8 @@ internal class SocialViewModel private constructor(
             appLocaleManager = appLocaleManager
         ),
         appLocaleManager = appLocaleManager,
-        accessControlManager = accessControlManager
+        accessControlManager = accessControlManager,
+        liveJamStore = liveJamStore
     )
 
     internal constructor() : this(
@@ -337,9 +343,36 @@ internal class SocialViewModel private constructor(
     val blendMyListenedCount: StateFlow<Int?> = _blendMyListenedCount.asStateFlow()
 
     // --- STATE CHO LIVE JAM ---
-    private val _activeLiveJamRoom = MutableStateFlow<LiveJamRoom?>(null)
-    val activeLiveJamRoom: StateFlow<LiveJamRoom?> = _activeLiveJamRoom.asStateFlow()
-    private var liveJamObserveJob: Job? = null
+    // Phòng nằm trong store cấp ứng dụng nên không mất khi rời màn Bạn bè
+    val activeLiveJamRoom: StateFlow<LiveJamRoom?> = liveJamStore.room
+    var minimizedLiveJamId: String?
+        get() = liveJamStore.minimizedRoomId
+        set(value) { liveJamStore.minimizedRoomId = value }
+    val liveJamPlayback get() = liveJamStore.playback
+    val liveJamResyncTick: Int get() = liveJamStore.resyncTick
+    fun resyncLiveJam() { liveJamStore.resyncTick++ }
+
+    /** Hành động đang chờ người dùng xác nhận rời phòng hiện tại. */
+    private val _pendingRoomSwitch = MutableStateFlow<(() -> Unit)?>(null)
+    val pendingRoomSwitch: StateFlow<(() -> Unit)?> = _pendingRoomSwitch.asStateFlow()
+    private var lastReactionAtMs = 0L
+
+    fun confirmRoomSwitch() {
+        val action = _pendingRoomSwitch.value ?: return
+        _pendingRoomSwitch.value = null
+        action()
+    }
+
+    fun cancelRoomSwitch() { _pendingRoomSwitch.value = null }
+
+    private fun guardRoomSwitch(targetId: String?, action: () -> Unit) {
+        val current = liveJamStore.roomId
+        if (current == null || current == targetId) action() else _pendingRoomSwitch.value = action
+    }
+
+    init {
+        liveJamStore.restore(collabRepository.myUid, collabRepository)
+    }
 
     // Thông báo ngắn (toast) cho thao tác Live Jam
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -405,7 +438,7 @@ internal class SocialViewModel private constructor(
         if (!manager.currentAccessSummary().isArtistRestrictedFromFriendsAndLiveJam) return null
         val denied = manager.check(permission) as? PermissionCheckResult.Denied
         return denied?.message ?: appLocaleManager?.getString(R.string.denial_msg_artist_no_friends_livejam)
-            ?: "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam."
+        ?: "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam."
     }
 
     private fun checkCollabPermission(permission: AppPermission): String? {
@@ -461,7 +494,9 @@ internal class SocialViewModel private constructor(
         title: String = "",
         initialTrackId: String = "",
         initialTrackTitle: String = "",
-        initialTrackArtist: String = ""
+        initialTrackArtist: String = "",
+        initialIsPlaying: Boolean = true,
+        initialPositionMs: Long = 0L
     ) {
         artistCollabRestrictionMessage(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
             _messages.tryEmit(blocked)
@@ -471,18 +506,23 @@ internal class SocialViewModel private constructor(
             _messages.tryEmit(blocked)
             return
         }
-        viewModelScope.launch {
-            collabRepository.createLiveJamRoom(
-                initialTrackId = initialTrackId,
-                initialTrackTitle = initialTrackTitle,
-                initialTrackArtist = initialTrackArtist,
-                title = title
-            )
-                .onSuccess { room -> observeRoom(room.roomId) }
-                .onFailure {
-                    android.util.Log.e("SocialViewModel", "Create live jam failed", it)
-                    _messages.tryEmit("Không thể tạo phòng: ${it.message ?: "lỗi không xác định"}")
-                }
+        guardRoomSwitch(null) {
+            viewModelScope.launch {
+                collabRepository.createLiveJamRoom(
+                    initialTrackId = initialTrackId,
+                    initialTrackTitle = initialTrackTitle,
+                    initialTrackArtist = initialTrackArtist,
+                    title = title,
+                    discoverable = !isPrivateListening.value,
+                    initialIsPlaying = initialIsPlaying,
+                    initialPositionMs = initialPositionMs
+                )
+                    .onSuccess { room -> observeRoom(room.roomId) }
+                    .onFailure {
+                        android.util.Log.e("SocialViewModel", "Create live jam failed", it)
+                        _messages.tryEmit("Không thể tạo phòng: ${it.message ?: "lỗi không xác định"}")
+                    }
+            }
         }
     }
 
@@ -495,16 +535,19 @@ internal class SocialViewModel private constructor(
             _messages.tryEmit(blocked)
             return
         }
-        viewModelScope.launch {
-            collabRepository.createLiveJamRoom(
-                initialTrackId = friend.currentSongId.orEmpty(),
-                initialTrackTitle = friend.currentSongTitle.orEmpty(),
-                initialTrackArtist = friend.currentSongArtist.orEmpty(),
-                title = "Nghe cùng ${friend.name}"
-            ).onSuccess { room ->
-                observeRoom(room.roomId)
-            }.onFailure {
-                _messages.tryEmit("Không thể tạo phòng Live Jam lúc này")
+        guardRoomSwitch(null) {
+            viewModelScope.launch {
+                collabRepository.createLiveJamRoom(
+                    initialTrackId = friend.currentSongId.orEmpty(),
+                    initialTrackTitle = friend.currentSongTitle.orEmpty(),
+                    initialTrackArtist = friend.currentSongArtist.orEmpty(),
+                    title = "Nghe cùng ${friend.name}",
+                    discoverable = !isPrivateListening.value
+                ).onSuccess { room ->
+                    observeRoom(room.roomId)
+                }.onFailure {
+                    _messages.tryEmit("Không thể tạo phòng Live Jam lúc này")
+                }
             }
         }
     }
@@ -519,16 +562,18 @@ internal class SocialViewModel private constructor(
             _messages.tryEmit(blocked)
             return
         }
-        viewModelScope.launch {
-            val roomId = collabRepository.findRandomOpenLiveJamRoomId().getOrElse {
-                _messages.tryEmit(errorText(it, context))
-                return@launch
+        guardRoomSwitch(null) {
+            viewModelScope.launch {
+                val roomId = collabRepository.findRandomOpenLiveJamRoomId().getOrElse {
+                    _messages.tryEmit(errorText(it, context))
+                    return@launch
+                }
+                if (roomId == null) {
+                    _messages.tryEmit("Hiện chưa có phòng nào còn chỗ trống")
+                    return@launch
+                }
+                joinAndObserve(roomId, context)
             }
-            if (roomId == null) {
-                _messages.tryEmit("Hiện chưa có phòng nào còn chỗ trống")
-                return@launch
-            }
-            joinAndObserve(roomId, context)
         }
     }
 
@@ -557,7 +602,7 @@ internal class SocialViewModel private constructor(
         isPlaying: Boolean = true,
         positionMs: Long = 0L
     ) {
-        val room = _activeLiveJamRoom.value ?: return
+        val room = activeLiveJamRoom.value ?: return
         if (room.hostId != myUid) return
         viewModelScope.launch {
             collabRepository.syncLiveJamPlayback(
@@ -577,7 +622,7 @@ internal class SocialViewModel private constructor(
         fallbackSong: Song?,
         currentPositionMs: Long
     ) {
-        val room = _activeLiveJamRoom.value ?: return
+        val room = activeLiveJamRoom.value ?: return
         if (room.hostId != myUid) return
         val nextTrackId = room.trackId.ifBlank { fallbackSong?.id.orEmpty() }
         val nextTrackTitle = room.trackTitle.ifBlank { fallbackSong?.title.orEmpty() }
@@ -602,13 +647,44 @@ internal class SocialViewModel private constructor(
         }
     }
 
-    fun closeLiveJam() {
-        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+    suspend fun loadSongSearchIndex(): Result<List<Pair<String, String>>> =
+        collabRepository.loadSongSearchIndex()
+
+    private fun queueAction(action: suspend (String) -> Result<Unit>) {
+        val roomId = activeLiveJamRoom.value?.roomId ?: return
         viewModelScope.launch {
+            action(roomId).onFailure {
+                android.util.Log.e("SocialViewModel", "Live jam queue failed", it)
+                _messages.tryEmit("Không thể cập nhật hàng chờ")
+            }
+        }
+    }
+
+    fun addToLiveJamQueue(song: Song) = queueAction {
+        collabRepository.addToLiveJamQueue(it, LiveJamTrack(song.id, song.title, song.artistName, song.duration))
+    }
+
+    fun voteLiveJamTrack(trackId: String) = queueAction { collabRepository.voteLiveJamTrack(it, trackId) }
+
+    fun moveLiveJamTrack(trackId: String, delta: Int) =
+        queueAction { collabRepository.moveLiveJamTrack(it, trackId, delta) }
+
+    fun removeLiveJamTrack(trackId: String) = queueAction { collabRepository.removeLiveJamTrack(it, trackId) }
+
+    fun playNextInLiveJam(fromTrackId: String, pickId: String? = null) =
+        queueAction { collabRepository.playNextLiveJamTrack(it, fromTrackId, pickId) }
+
+    fun setLiveJamPermission(field: String, value: Boolean) {
+        if (activeLiveJamRoom.value?.hostId != myUid) return
+        queueAction { collabRepository.setLiveJamPermission(it, field, value) }
+    }
+
+    fun closeLiveJam() {
+        val roomId = liveJamStore.roomId ?: return
+        liveJamStore.scope.launch {
             collabRepository.closeLiveJamRoom(roomId)
                 .onSuccess {
-                    liveJamObserveJob?.cancel()
-                    _activeLiveJamRoom.value = null
+                    liveJamStore.forget()
                     _messages.tryEmit("Đã đóng phòng Live Jam")
                 }
                 .onFailure { _messages.tryEmit("Không thể đóng phòng, vui lòng thử lại") }
@@ -625,12 +701,14 @@ internal class SocialViewModel private constructor(
             _messages.tryEmit(blocked)
             return
         }
-        val roomId = rawCode.trim().substringAfterLast('/').trim()
+        val roomId = LiveJamRoomCode.normalize(rawCode)
         if (roomId.isBlank()) {
             _messages.tryEmit("Vui lòng nhập mã phòng")
             return
         }
-        viewModelScope.launch { joinAndObserve(roomId, context) }
+        guardRoomSwitch(roomId) {
+            viewModelScope.launch { joinAndObserve(roomId, context) }
+        }
     }
 
     private suspend fun joinAndObserve(roomId: String, context: Context) {
@@ -650,21 +728,24 @@ internal class SocialViewModel private constructor(
     }
 
     private fun observeRoom(roomId: String) {
-        liveJamObserveJob?.cancel()
-        liveJamObserveJob = viewModelScope.launch {
-            collabRepository.observeLiveJamRoom(roomId).collect { room ->
-                _activeLiveJamRoom.value = room
-            }
+        val uid = collabRepository.myUid ?: return
+        // Mỗi người chỉ ở một phòng: rời phòng cũ khi sang phòng mới
+        liveJamStore.roomId?.takeIf { it != roomId }?.let { previous ->
+            liveJamStore.scope.launch { collabRepository.leaveLiveJamRoom(previous) }
         }
+        liveJamStore.attach(roomId, uid, collabRepository)
     }
 
     fun sendLiveJamEmoji(emoji: String) {
-        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        val roomId = activeLiveJamRoom.value?.roomId ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastReactionAtMs < 1_000L) return
+        lastReactionAtMs = now
         viewModelScope.launch { collabRepository.sendLiveJamReaction(roomId, emoji) }
     }
 
     fun inviteFriendToLiveJam(personId: String, personName: String = "", context: Context? = null) {
-        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        val roomId = activeLiveJamRoom.value?.roomId ?: return
         viewModelScope.launch {
             collabRepository.inviteFriendToLiveJam(roomId = roomId, targetUid = personId)
                 .onSuccess {
@@ -684,7 +765,7 @@ internal class SocialViewModel private constructor(
     }
 
     fun kickLiveJamMember(memberUid: String, context: Context? = null) {
-        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        val roomId = activeLiveJamRoom.value?.roomId ?: return
         viewModelScope.launch {
             collabRepository.kickLiveJamMember(roomId, memberUid)
                 .onFailure { err ->
@@ -694,12 +775,11 @@ internal class SocialViewModel private constructor(
         }
     }
 
-    fun leaveLiveJam() {
-        val roomId = _activeLiveJamRoom.value?.roomId
-        liveJamObserveJob?.cancel()
-        _activeLiveJamRoom.value = null
+    fun leaveLiveJam(newHostId: String? = null) {
+        val roomId = liveJamStore.roomId
+        liveJamStore.forget()
         if (roomId != null) {
-            viewModelScope.launch { collabRepository.leaveLiveJamRoom(roomId) }
+            liveJamStore.scope.launch { collabRepository.leaveLiveJamRoom(roomId, newHostId) }
         }
     }
 }

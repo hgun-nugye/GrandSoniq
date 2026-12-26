@@ -101,8 +101,10 @@
     <string name="demo_free_desc">User mặc định (không có bản ghi vai trò) · Gói Free</string>
     <string name="demo_premium_label">Người nghe Premium</string>
     <string name="demo_premium_desc">User mặc định · Gói Premium còn hạn, Lossless &amp; Live Jam</string>
-    <string name="demo_artist_label">Nghệ sĩ (Artist)</string>
+    <string name="demo_artist_label">Sơn Tùng MTP</string>
     <string name="demo_artist_desc">Nghe nhạc bình thường + Studio Nghệ sĩ: sửa hồ sơ, gửi bài hát/album &amp; xem thống kê</string>
+    <string name="demo_artist_den_label">Nghệ sĩ Đen Vâu</string>
+    <string name="demo_artist_den_desc">Tài khoản demo Nghệ sĩ Đen (art_den): đã xác thực sẵn, vào thẳng Studio Nghệ sĩ</string>
     <string name="demo_publisher_label">Nhà phát hành (Publisher)</string>
     <string name="demo_publisher_desc">Workspace phát hành: gửi duyệt bài hát/album, quản lý nghệ sĩ &amp; thống kê</string>
     <string name="demo_editor_label">Biên tập viên (Editor)</string>
@@ -2336,6 +2338,7 @@
     <string name="gov_create_account_toggle_btn">Tạo tài khoản</string>
     <string name="gov_create_account_type_label">Loại tài khoản</string>
     <string name="gov_account_type_user">Người dùng</string>
+    <string name="gov_account_type_artist">Nghệ sĩ</string>
     <string name="gov_account_type_publisher">Nhà phát hành</string>
     <string name="gov_account_type_editor">Biên tập viên</string>
     <string name="gov_create_account_name_label">Tên hiển thị</string>
@@ -2349,7 +2352,9 @@
     <string name="gov_user_filter_listeners">Người nghe</string>
     <string name="gov_user_filter_admins">Quản trị viên</string>
     <string name="gov_create_account_pub_display_label">Tên nhà phát hành (Tên hiển thị)</string>
+    <string name="gov_create_account_artist_display_label">Nghệ danh (Tên hiển thị)</string>
     <string name="gov_create_account_default_avatar_hint">Mặc định dùng logo GrandSoniq nếu chưa chọn ảnh</string>
+    <string name="gov_create_account_artist_avatar_hint">Dùng chữ cái đầu tên nghệ sĩ nếu chưa chọn ảnh</string>
     <string name="gov_pub_linked_org_status">NPH: %1$s · %2$s</string>
     <string name="gov_empty_role_users">Chưa có tài khoản nào trong mục này</string>
     <string name="gov_page_indicator">Trang %1$d / %2$d (%3$d)</string>
@@ -2693,4 +2698,10 @@
     <string name="player_artwork_vinyl_mode">Đĩa quay</string>
     <string name="player_artwork_cover_mode">Ảnh bìa</string>
     <string name="player_artwork_toggle_desc">Chuyển kiểu hiển thị đĩa quay hoặc ảnh bìa</string>
+    <string name="gov_media_upload_image_success">Đã tải ảnh lên thành công</string>
+    <string name="gov_media_upload_video_success">Đã tải video lên thành công</string>
+    <string name="gov_media_preview_tap_hint">Nhấn để xem ảnh demo rõ nét</string>
+    <string name="gov_media_video_preview_tap_hint">Video demo đang phát · Nhấn để phóng to</string>
+    <string name="gov_media_image_preview_title">Ảnh demo đã tải lên</string>
+    <string name="gov_media_clear_image_btn">Gỡ ảnh</string>
 </resources>

@@ -729,15 +729,17 @@ class LibraryRepository @Inject constructor(
             .map { (_, group) ->
                 val fresh = group.first()
                 val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    *group.map { it.logoUrl }.toTypedArray(),
-                    baseUser.avatarUrl
+                    fresh.logoUrl,
+                    baseUser.avatarUrl,
+                    *group.drop(1).map { it.logoUrl }.toTypedArray()
                 )
                 fresh.copy(logoUrl = realLogo)
             }
+        val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(mergedPublishers, baseUser.displayName)
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
                 avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    mergedPublishers.firstOrNull()?.logoUrl,
+                    primaryMergedPub?.logoUrl,
                     baseUser.avatarUrl,
                     authUserOverlay.effectiveAvatarUrl
                 ),
@@ -749,7 +751,7 @@ class LibraryRepository @Inject constructor(
             if (mergedPublishers.isNotEmpty()) {
                 baseUser.copy(
                     avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        mergedPublishers.firstOrNull()?.logoUrl,
+                        primaryMergedPub?.logoUrl,
                         baseUser.avatarUrl
                     ),
                     representedPublishers = mergedPublishers
@@ -904,7 +906,7 @@ class LibraryRepository @Inject constructor(
                 }).sortedByDescending { it.createdAt }
             } else emptyList()
 
-            val primaryPub = user.representedPublishers.firstOrNull()
+            val primaryPub = user.primaryPublisher
             val syncedPubUser = if (primaryPub != null) {
                 user.copy(
                     displayName = primaryPub.name.ifBlank { user.displayName },
@@ -1113,6 +1115,11 @@ class LibraryRepository @Inject constructor(
                         createdAt = song.createdAt
                     )
                 } + allArtistAlbums.filter { !it.isPubliclyApproved }.map { album ->
+                    val albumFallbackCover = album.coverUrl.ifBlank {
+                        album.songIds.firstNotNullOfOrNull { sid ->
+                            allArtistSongs.firstOrNull { it.id == sid && it.coverUrl.isNotBlank() }?.coverUrl
+                        } ?: allArtistSongs.firstOrNull { it.albumId == album.id && it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                    }
                     CatalogSubmission(
                         id = album.id,
                         type = "album",
@@ -1120,7 +1127,8 @@ class LibraryRepository @Inject constructor(
                         publisherId = album.publisherId,
                         artistId = album.artistId,
                         artistName = album.artistName,
-                        coverUrl = album.coverUrl,
+                        coverUrl = albumFallbackCover,
+                        songIds = album.songIds,
                         moderationStatus = album.moderationStatus,
                         submittedByUid = album.submittedByUid,
                         reviewNote = album.reviewNote,
@@ -1422,9 +1430,25 @@ class LibraryRepository @Inject constructor(
             val freshPub = runCatching {
                 firestore.collection(COL_PUBLISHERS).document(publisherId).get().await().toPublisherSafe()
             }.getOrNull() ?: catalogHydrator.fetchPublisherById(publisherId)
-            val resolved = freshPub ?: throw IllegalStateException(
+            val baseResolved = freshPub ?: throw IllegalStateException(
                 appLocaleManager.getString(R.string.publisher_err_not_found)
             )
+            val resolved = if (ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(baseResolved.logoUrl) &&
+                baseResolved.representativeUid.isNotBlank()
+            ) {
+                val repAvatar = runCatching {
+                    firestore.collection(COL_USERS)
+                        .document(baseResolved.representativeUid.trim())
+                        .get()
+                        .await()
+                        .let { doc -> doc.getString("avatar_url") ?: doc.getString("avatarUrl") }
+                }.getOrNull()
+                baseResolved.copy(
+                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl, repAvatar)
+                )
+            } else {
+                baseResolved
+            }
             val count = maxOf(
                 resolved.followerCount,
                 runCatching {
@@ -2472,8 +2496,10 @@ class LibraryRepository @Inject constructor(
                 }.awaitAll().flatten()
                     .groupBy { it.getString("album_id").orEmpty() }
                     .mapValues { (_, docs) ->
-                        docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
-                            .map { it.id }
+                        val sortedDocs = docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                        sortedDocs.map { it.id } to sortedDocs.firstNotNullOfOrNull { doc ->
+                            (doc.getString("cover_url") ?: doc.getString("coverUrl"))?.trim()?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
                     }
             } else {
                 emptyMap()
@@ -2482,7 +2508,7 @@ class LibraryRepository @Inject constructor(
 
         val artistMap = artistsDeferred.await()
         val publisherMap = publishersDeferred.await()
-        val songIdsMap = songsByAlbumDeferred.await()
+        val songsMetaByAlbum = songsByAlbumDeferred.await()
 
         val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
         val appName = appLocaleManager.getString(R.string.app_name)
@@ -2490,7 +2516,9 @@ class LibraryRepository @Inject constructor(
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtist }
-            val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val (fetchedSongIds, firstTrackCover) = songsMetaByAlbum[album.id] ?: (emptyList<String>() to "")
+            val resolvedSongIds = fetchedSongIds.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedCoverUrl = album.coverUrl.ifBlank { firstTrackCover }
             val resolvedPublisher = CatalogHydrator.resolveAlbumPublisher(
                 publisherId = album.publisherId,
                 existing = album.publisher,
@@ -2499,6 +2527,7 @@ class LibraryRepository @Inject constructor(
             )
             album.copy(
                 artistName = resolvedArtistName,
+                coverUrl = resolvedCoverUrl,
                 songIds = resolvedSongIds,
                 publisher = resolvedPublisher
             )

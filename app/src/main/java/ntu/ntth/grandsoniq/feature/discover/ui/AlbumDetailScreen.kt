@@ -162,7 +162,9 @@ internal fun AlbumDetailScreen(
             onSongMoreClick = { song ->
                 onOpenSongMenu(
                     SongMenuRequest(
-                        song = song.copy(publisher = song.publisher ?: state.album.publisher),
+                        song = song.copy(
+                            publisher = song.publisher ?: state.album.publisher?.takeIf { song.publisherId.isNotBlank() }
+                        ),
                         onPlay = { viewModel.playSong(song) },
                         onToggleFavorite = { viewModel.toggleFavoriteSong(song) },
                         onToggleDownload = { viewModel.toggleDownloadSong(song, onPremiumRequired) }
@@ -406,7 +408,7 @@ internal fun AlbumDetailContent(
                             appName = appDisplayName
                         )
                     }
-                    displayPublisher.takeIf { it.name.isNotBlank() }?.let { pub ->
+                    displayPublisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
                         Spacer(Modifier.height(6.dp))
                         Row(
                             modifier = Modifier

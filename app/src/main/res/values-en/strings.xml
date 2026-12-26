@@ -101,8 +101,10 @@
     <string name="demo_free_desc">Default user· Free tier</string>
     <string name="demo_premium_label">Premium Listener</string>
     <string name="demo_premium_desc">Default user · Active Premium, Lossless &amp; Live Jam</string>
-    <string name="demo_artist_label">Artist</string>
+    <string name="demo_artist_label">Sơn Tùng MTP</string>
     <string name="demo_artist_desc">Full listener access + Artist Studio: edit profile, submit music &amp; view analytics</string>
+    <string name="demo_artist_den_label">Artist Đen Vâu</string>
+    <string name="demo_artist_den_desc">Verified demo account for Artist Đen (art_den): direct access to Artist Studio</string>
     <string name="demo_publisher_label">Publisher</string>
     <string name="demo_publisher_desc">Publishing workspace: submit tracks/albums for review, manage artists &amp; analytics</string>
     <string name="demo_editor_label">Editor</string>
@@ -2336,6 +2338,7 @@
     <string name="gov_create_account_toggle_btn">Create account</string>
     <string name="gov_create_account_type_label">Account type</string>
     <string name="gov_account_type_user">User</string>
+    <string name="gov_account_type_artist">Artist</string>
     <string name="gov_account_type_publisher">Publisher</string>
     <string name="gov_account_type_editor">Editor</string>
     <string name="gov_create_account_name_label">Display name</string>
@@ -2349,7 +2352,9 @@
     <string name="gov_user_filter_listeners">Listeners</string>
     <string name="gov_user_filter_admins">Admins</string>
     <string name="gov_create_account_pub_display_label">Publisher name (Display name)</string>
+    <string name="gov_create_account_artist_display_label">Stage name (Display name)</string>
     <string name="gov_create_account_default_avatar_hint">Defaults to GrandSoniq logo if no photo selected</string>
+    <string name="gov_create_account_artist_avatar_hint">Uses artist initial if no photo is selected</string>
     <string name="gov_pub_linked_org_status">Publisher: %1$s · %2$s</string>
     <string name="gov_empty_role_users">No accounts found in this category</string>
     <string name="gov_page_indicator">Page %1$d / %2$d (%3$d)</string>
@@ -2693,4 +2698,10 @@
     <string name="player_artwork_vinyl_mode">Vinyl</string>
     <string name="player_artwork_cover_mode">Cover</string>
     <string name="player_artwork_toggle_desc">Switch between vinyl disc and cover art</string>
+    <string name="gov_media_upload_image_success">Image uploaded successfully</string>
+    <string name="gov_media_upload_video_success">Video uploaded successfully</string>
+    <string name="gov_media_preview_tap_hint">Tap to view full demo image</string>
+    <string name="gov_media_video_preview_tap_hint">Demo video playing · Tap to expand</string>
+    <string name="gov_media_image_preview_title">Uploaded image preview</string>
+    <string name="gov_media_clear_image_btn">Remove image</string>
 </resources>

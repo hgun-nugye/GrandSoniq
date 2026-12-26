@@ -179,7 +179,6 @@ private val ListenerProtectedRoutes = setOf(
 )
 
 private val AdminBlockedListenerRoutes = ListenerProtectedRoutes - setOf(
-    AppDestination.Home.route,
     AppDestination.Discover.route,
     AppDestination.ArtistDetail.route,
     AppDestination.AlbumDetail.route,
@@ -372,8 +371,6 @@ internal fun GrandSoniqNavHost(
         previousAccountUid = accountUid
     }
 
-    var hasRedirectedAdminToGovernance by rememberSaveable(accountUid) { mutableStateOf(false) }
-
     LaunchedEffect(
         isAdminWorkspace,
         isPublisherWorkspace,
@@ -387,8 +384,7 @@ internal fun GrandSoniqNavHost(
         if (currentRoute == AppDestination.Forbidden.route) return@LaunchedEffect
         if (isAdminWorkspace) {
             playbackController.stopPlayback()
-            if (!hasRedirectedAdminToGovernance && (currentRoute == null || currentRoute == AppDestination.Home.route)) {
-                hasRedirectedAdminToGovernance = true
+            if (currentRoute == null || currentRoute == AppDestination.Home.route) {
                 navController.navigate(AppDestination.Governance.route) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         inclusive = true
@@ -416,7 +412,11 @@ internal fun GrandSoniqNavHost(
             navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
-        } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
+        } else if (accountUid == null && currentRoute == AppDestination.Governance.route) {
+            navController.navigate(AppDestination.Forbidden.route) {
+                launchSingleTop = true
+            }
+        } else if (sessionUser != null && accessSummary.adminRoles.isEmpty() && currentRoute == AppDestination.Governance.route) {
             navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
@@ -1589,8 +1589,9 @@ internal fun GrandSoniqNavHost(
                             }
                         },
                         onGoHome = {
-                            if (isAdminWorkspace) hasRedirectedAdminToGovernance = true
-                            navigateToMainTab(navController, AppDestination.Home.route)
+                            if (!isAdminWorkspace) {
+                                navigateToMainTab(navController, AppDestination.Home.route)
+                            }
                         },
                         onOpenArtistProfile = { artistId ->
                             if (!isAdminWorkspace) {
@@ -1751,7 +1752,8 @@ internal fun GrandSoniqNavHost(
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = when {
-                    isAdminWorkspace || isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
+                    isAdminWorkspace -> emptySet()
+                    isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
                     isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace ->
                         (AvailableTabs - MainTab.Library - MainTab.Friends) + MainTab.Profile
                     else -> AvailableTabs

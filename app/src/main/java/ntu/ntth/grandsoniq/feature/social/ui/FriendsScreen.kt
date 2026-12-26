@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -186,13 +187,12 @@ internal fun FriendsScreen(
     val blendError by viewModel.blendError.collectAsStateWithLifecycle()
     val blendMyListenedCount by viewModel.blendMyListenedCount.collectAsStateWithLifecycle()
     val liveJamRoom by viewModel.activeLiveJamRoom.collectAsStateWithLifecycle()
-    var minimizedRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var minimizedRoomId by viewModel::minimizedLiveJamId
     var showSampleJam by rememberSaveable { mutableStateOf(false) }
     var sampleJamPlaying by rememberSaveable { mutableStateOf(true) }
     var resolvedBlendSongs by remember(blendSession?.id, blendSession?.blendedSongIds) {
         mutableStateOf<List<Song>>(emptyList())
     }
-    var lastSyncedMemberRoomKey by remember { mutableStateOf<String?>(null) }
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
@@ -224,11 +224,9 @@ internal fun FriendsScreen(
             }
         }
     }
-
     LaunchedEffect(liveJamRoom?.roomId) {
         if (liveJamRoom == null) {
             minimizedRoomId = null
-            lastSyncedMemberRoomKey = null
         } else {
             showSampleJam = false
         }
@@ -237,25 +235,6 @@ internal fun FriendsScreen(
     LaunchedEffect(blendSession?.id, blendSession?.blendedSongIds) {
         val ids = blendSession?.blendedSongIds.orEmpty()
         resolvedBlendSongs = if (ids.isEmpty()) emptyList() else onResolveSongsByIds(ids)
-    }
-
-    // Đồng bộ phát nhạc khi tham gia phòng Live Jam với vai trò thành viên
-    LaunchedEffect(liveJamRoom?.roomId, liveJamRoom?.trackId, liveJamRoom?.isPlaying) {
-        val room = liveJamRoom ?: return@LaunchedEffect
-        val isHost = room.hostId == viewModel.myUid
-        if (isHost || room.trackId.isBlank()) return@LaunchedEffect
-        val syncKey = "${room.roomId}:${room.trackId}:${room.isPlaying}"
-        if (lastSyncedMemberRoomKey == syncKey) return@LaunchedEffect
-        lastSyncedMemberRoomKey = syncKey
-        if (room.isPlaying) {
-            if (currentPlaybackSong?.id != room.trackId) {
-                onPlaySongById(room.trackId, room.title.ifBlank { "Live Jam" }, room.expectedPositionMs(), true)
-            } else if (!isPlaybackPlaying) {
-                onTogglePlayback()
-            }
-        } else if (currentPlaybackSong?.id == room.trackId && isPlaybackPlaying) {
-            onTogglePlayback()
-        }
     }
 
     LaunchedEffect(pendingLiveJamRoomId) {
@@ -358,7 +337,9 @@ internal fun FriendsScreen(
                                 title = name,
                                 initialTrackId = currentPlaybackSong?.id.orEmpty(),
                                 initialTrackTitle = currentPlaybackSong?.title.orEmpty(),
-                                initialTrackArtist = currentPlaybackSong?.artistName.orEmpty()
+                                initialTrackArtist = currentPlaybackSong?.artistName.orEmpty(),
+                                initialIsPlaying = isPlaybackPlaying,
+                                initialPositionMs = playbackPositionMs
                             )
                         },
                         onFindLiveJam = viewModel::findOpenLiveJamResult,
@@ -514,6 +495,29 @@ internal fun FriendsScreen(
         )
     }
 
+    // ---- Đồng bộ phát nhạc trong phòng Live Jam ----
+    val syncRoom by rememberUpdatedState(liveJamRoom)
+
+    // Đồng hồ cho thanh tiến trình khi máy này không phát đúng bài của phòng
+    var jamNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(liveJamRoom?.isPlaying, liveJamRoom?.updatedAtMs) {
+        while (syncRoom?.isPlaying == true) {
+            jamNowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
+
+    // Tìm bài để thêm vào hàng chờ
+    var songIndex by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    val searchJamSongs: suspend (String) -> List<Song> = { query ->
+        val index = songIndex ?: viewModel.loadSongSearchIndex().getOrThrow().also { songIndex = it }
+        val key = searchKey(query)
+        val ids = index.filter { searchKey(it.second).contains(key) }.take(15).map { it.first }
+        if (ids.isEmpty()) emptyList() else onResolveSongsByIds(ids)
+    }
+
+    val pendingSwitch by viewModel.pendingRoomSwitch.collectAsStateWithLifecycle()
+
     // Hiển thị phòng Live Jam khi đang ở trong phòng
     val activeRoom = liveJamRoom?.takeIf { it.roomId != minimizedRoomId }
     if (activeRoom != null) {
@@ -536,7 +540,8 @@ internal fun FriendsScreen(
             positionSeconds = if (currentPlaybackSong?.id == room.trackId && playbackPositionMs > 0L) {
                 (playbackPositionMs / 1_000L).toInt()
             } else {
-                baseSession.positionSeconds
+                (room.expectedPositionMs(maxOf(jamNowMs, room.updatedAtMs)) / 1_000L).toInt()
+                    .coerceAtMost(if (durationSec > 0) durationSec else Int.MAX_VALUE)
             }
         )
         val isHost = room.hostId == viewModel.myUid
@@ -546,7 +551,7 @@ internal fun FriendsScreen(
         val friendList = people.filter { it.id in connections.friends }
         val share = {
             val text = "Vào Live Jam \"${session.title}\" cùng mình nhé!\n" +
-                "Mã phòng: ${session.roomId}\n${session.inviteLink}"
+                "Mã phòng: ${formatLiveJamRoomCode(session.roomId)}\n${session.inviteLink}"
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -581,24 +586,27 @@ internal fun FriendsScreen(
                     }
                 }
             },
-            onNextTrack = {
-                val nextSong = roomQueueCandidates.firstOrNull()
-                if (isHost && nextSong != null) {
-                    onPlaySongById(nextSong.id, session.title, 0L, true)
-                    viewModel.syncLiveJamTrack(nextSong, isPlaying = true, positionMs = 0L)
-                }
+            onNextTrack = { viewModel.playNextInLiveJam(room.trackId) },
+            canNextTrack = isHost && room.queue.isNotEmpty(),
+            queueContent = {
+                LiveJamSharedQueue(
+                    room = room,
+                    myUid = viewModel.myUid.orEmpty(),
+                    playerSongs = (listOfNotNull(currentPlaybackSong) + playbackQueue).distinctBy { it.id },
+                    onSearch = searchJamSongs,
+                    onAdd = viewModel::addToLiveJamQueue,
+                    onVote = viewModel::voteLiveJamTrack,
+                    onMove = viewModel::moveLiveJamTrack,
+                    onRemove = viewModel::removeLiveJamTrack,
+                    onPlay = { viewModel.playNextInLiveJam(room.trackId, it) },
+                    onSkip = { viewModel.playNextInLiveJam(room.trackId) },
+                    onPermission = viewModel::setLiveJamPermission
+                )
             },
             canTogglePlay = isHost && (room.trackId.isNotBlank() || currentPlaybackSong != null),
-            canNextTrack = isHost && roomQueueCandidates.isNotEmpty(),
-            queueSongs = roomQueueCandidates,
-            currentPlaybackSong = currentPlaybackSong,
-            onSelectQueueSong = { selectedSong ->
-                if (isHost) {
-                    onPlaySongById(selectedSong.id, session.title, 0L, true)
-                    viewModel.syncLiveJamTrack(selectedSong, isPlaying = true, positionMs = 0L)
-                }
-            },
-            onLeave = viewModel::leaveLiveJam,
+            onTransferHost = { viewModel.leaveLiveJam(it) },
+            onResync = viewModel::resyncLiveJam,
+            onLeave = { viewModel.leaveLiveJam() },
             onMinimize = { minimizedRoomId = room.roomId },
             onCloseRoom = viewModel::closeLiveJam
         )
@@ -684,6 +692,16 @@ internal fun FriendsScreen(
             onMinimize = { showSampleJam = false },
             onCloseRoom = { showSampleJam = false }
         )
+    }
+
+    if (pendingSwitch != null) {
+        SocialDialog("Chuyển phòng?", viewModel::cancelRoomSwitch) {
+            Text("Bạn sẽ rời phòng Live Jam hiện tại. Nếu đang là chủ phòng, quyền chủ sẽ chuyển cho người khác.", color = Color.White, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.TextButton(onClick = viewModel::cancelRoomSwitch) { Text("Ở lại") }
+                androidx.compose.material3.TextButton(onClick = viewModel::confirmRoomSwitch) { Text("Chuyển phòng") }
+            }
+        }
     }
 }
 
@@ -1816,7 +1834,7 @@ private fun LiveJamPromoCard(
                             code = ""
                         }
                     }),
-                    placeholder = { Text("Dán mã hoặc liên kết phòng") }
+                    placeholder = { Text("VD: T482913 hoặc liên kết") }
                 )
             },
             confirmButton = {

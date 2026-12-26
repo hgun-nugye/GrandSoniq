@@ -75,7 +75,7 @@ internal fun UserSideDrawerSheet(
         if (summary.adminRoles.isNotEmpty()) {
             add(summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(", "))
         }
-        val firstPub = summary.representedPublishers.firstOrNull()
+        val firstPub = user?.primaryPublisher ?: summary.representedPublishers.firstOrNull()
         if (firstPub != null) {
             add(firstPub.name)
         }

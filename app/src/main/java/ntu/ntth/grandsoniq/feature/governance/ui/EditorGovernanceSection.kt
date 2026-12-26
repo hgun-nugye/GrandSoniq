@@ -1917,6 +1917,18 @@ private fun EditorArtistsTabContent(
                 if (state.isUploadingImage) {
                     Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
                 }
+                UploadedImageDemoCard(
+                    imageUrl = state.artistAvatar,
+                    label = stringResource(R.string.gov_pick_avatar_btn),
+                    isCircle = true,
+                    onClear = { state.artistAvatar = "" }
+                )
+                UploadedImageDemoCard(
+                    imageUrl = state.artistCover,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    isWide = true,
+                    onClear = { state.artistCover = "" }
+                )
                 PrimaryActionButton(
                     text = stringResource(R.string.gov_artist_add_btn),
                     enabled = state.artistName.isNotBlank() && !state.isUploadingImage,
@@ -1966,6 +1978,18 @@ private fun EditorArtistsTabContent(
                     if (state.isUploadingImage) {
                         Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
                     }
+                    UploadedImageDemoCard(
+                        imageUrl = state.artistAvatar,
+                        label = stringResource(R.string.gov_pick_avatar_btn),
+                        isCircle = true,
+                        onClear = { state.artistAvatar = "" }
+                    )
+                    UploadedImageDemoCard(
+                        imageUrl = state.artistCover,
+                        label = stringResource(R.string.gov_pick_cover_btn),
+                        isWide = true,
+                        onClear = { state.artistCover = "" }
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         PrimaryActionButton(
                             text = stringResource(R.string.gov_artist_add_btn),
@@ -2185,6 +2209,11 @@ private fun EditorCurationTabContent(
             ) {
                 Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
             }
+            UploadedImageDemoCard(
+                imageUrl = state.editorialCoverUrl,
+                label = stringResource(R.string.gov_pick_cover_btn),
+                onClear = { state.editorialCoverUrl = "" }
+            )
             SongMultiPickerBlock(
                 label = stringResource(R.string.gov_song_picker_label, state.selectedSongIds.size),
                 songs = catalogOptions.songs,
@@ -2482,6 +2511,12 @@ private fun EditorCurationTabContent(
                     text = stringResource(R.string.gov_banner_auto_art_hint),
                     fontSize = 11.sp,
                     color = GrandSoniqTextMuted
+                )
+                UploadedImageDemoCard(
+                    imageUrl = state.bannerImageUrl,
+                    label = stringResource(R.string.gov_pick_banner_image_btn),
+                    isWide = true,
+                    onClear = { state.bannerImageUrl = "" }
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

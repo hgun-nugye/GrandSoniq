@@ -280,7 +280,7 @@ exports.syncRoleClaimsOnWrite = onDocumentWritten("user_roles/{roleDocId}", asyn
 const DEFAULT_SYSTEM_AVATAR_URL = "https://grandsoniq.web.app/logo.svg";
 
 /**
- * 2. Chỉ Admin mới được tạo tài khoản mới (User / Publisher / Editor) và khởi tạo hồ sơ liên kết.
+ * 2. Chỉ Admin mới được tạo tài khoản mới (User / Artist / Publisher / Editor) và khởi tạo hồ sơ liên kết.
  */
 exports.adminCreateAccount = onCall(async (request) => {
   const caller = await requireAuthenticatedRole(request, ["admin"]);
@@ -292,6 +292,7 @@ exports.adminCreateAccount = onCall(async (request) => {
     displayName,
     roles,
     publisherName,
+    artistName,
     avatarUrl
   } = request.data || {};
 
@@ -310,22 +311,52 @@ exports.adminCreateAccount = onCall(async (request) => {
     requestedRoles.map((r) => String(r || "").trim().toLowerCase()).filter((r) => VALID_ROLES.has(r))
   )];
   const isPublisherAccount = cleanRoles.includes("publisher");
+  const isArtistAccount = cleanRoles.includes("artist");
   const cleanPubName = String(publisherName || "").trim() || cleanName;
-  const effectiveDisplayName = isPublisherAccount ? cleanPubName : cleanName;
-  const resolvedAvatarUrl = String(avatarUrl || "").trim() || DEFAULT_SYSTEM_AVATAR_URL;
+  const cleanArtistName = String(artistName || "").trim() || cleanName;
+  const effectiveDisplayName = isPublisherAccount
+    ? cleanPubName
+    : (isArtistAccount ? cleanArtistName : cleanName);
+  const rawAvatarUrl = String(avatarUrl || "").trim();
 
   const existingAuth = await auth.getUserByEmail(cleanEmail).catch(() => null);
   if (existingAuth) {
     throw new HttpsError("already-exists", "Email này đã tồn tại trong hệ thống.");
   }
 
-  const authUser = await auth.createUser({
+  let existingUnownedArtistDoc = null;
+  let linkedArtistId = "";
+  if (isArtistAccount) {
+    const artistMatches = await db.collection("artists")
+      .where("name_lowercase", "==", cleanArtistName.toLowerCase())
+      .limit(5)
+      .get();
+    existingUnownedArtistDoc = artistMatches.docs.find((doc) => {
+      const owner = String((doc.data() || {}).owner_uid || "").trim();
+      return !owner;
+    }) || null;
+    linkedArtistId = existingUnownedArtistDoc
+      ? existingUnownedArtistDoc.id
+      : db.collection("artists").doc().id;
+  }
+
+  const existingArtistAvatar = existingUnownedArtistDoc
+    ? String((existingUnownedArtistDoc.data() || {}).avatar_url || "").trim()
+    : "";
+  const effectiveAvatarUrl = isArtistAccount
+    ? (rawAvatarUrl || existingArtistAvatar)
+    : (rawAvatarUrl || DEFAULT_SYSTEM_AVATAR_URL);
+
+  const authCreatePayload = {
     email: cleanEmail,
     password: cleanPassword,
     displayName: effectiveDisplayName,
-    photoURL: resolvedAvatarUrl,
     emailVerified: true
-  });
+  };
+  if (effectiveAvatarUrl) {
+    authCreatePayload.photoURL = effectiveAvatarUrl;
+  }
+  const authUser = await auth.createUser(authCreatePayload);
 
   const newUid = authUser.uid;
   const batch = db.batch();
@@ -334,12 +365,14 @@ exports.adminCreateAccount = onCall(async (request) => {
     uid: newUid,
     email: cleanEmail,
     display_name: effectiveDisplayName,
-    avatar_url: resolvedAvatarUrl,
+    avatar_url: effectiveAvatarUrl || null,
     listening_tier: "free",
     account_status: "active",
     email_verified: true,
+    email_verified_at: FieldValue.serverTimestamp(),
+    onboarding_status: "completed",
     admin_roles: cleanRoles,
-    managed_artist_ids: [],
+    managed_artist_ids: linkedArtistId ? [linkedArtistId] : [],
     created_at: FieldValue.serverTimestamp(),
     updated_at: FieldValue.serverTimestamp()
   }, `users/${newUid}`);
@@ -355,6 +388,33 @@ exports.adminCreateAccount = onCall(async (request) => {
     }, `user_roles/${newUid}__${roleCode}`));
   });
 
+  if (isArtistAccount && linkedArtistId) {
+    const artistRef = db.collection("artists").doc(linkedArtistId);
+    if (existingUnownedArtistDoc) {
+      const claimPayload = {
+        owner_uid: newUid,
+        updated_at: FieldValue.serverTimestamp()
+      };
+      if (rawAvatarUrl) {
+        claimPayload.avatar_url = rawAvatarUrl;
+      }
+      batch.set(artistRef, assertSnakeCaseDocumentKeys(claimPayload, `artists/${linkedArtistId}`), { merge: true });
+    } else {
+      batch.set(artistRef, assertSnakeCaseDocumentKeys({
+        id: linkedArtistId,
+        name: cleanArtistName,
+        name_lowercase: cleanArtistName.toLowerCase(),
+        bio: "",
+        avatar_url: rawAvatarUrl || "",
+        cover_url: "",
+        is_verified: false,
+        owner_uid: newUid,
+        created_at: FieldValue.serverTimestamp(),
+        updated_at: FieldValue.serverTimestamp()
+      }, `artists/${linkedArtistId}`));
+    }
+  }
+
   let createdPublisherId = "";
   if (isPublisherAccount) {
     const pubRef = db.collection("publishers").doc();
@@ -363,7 +423,7 @@ exports.adminCreateAccount = onCall(async (request) => {
       id: createdPublisherId,
       name: cleanPubName,
       representative_uid: newUid,
-      logo_url: resolvedAvatarUrl,
+      logo_url: effectiveAvatarUrl,
       is_verified: true,
       status: "active",
       created_at: FieldValue.serverTimestamp(),
@@ -384,7 +444,8 @@ exports.adminCreateAccount = onCall(async (request) => {
     details: {
       email: cleanEmail,
       roles: cleanRoles.join(","),
-      publisher_id: createdPublisherId
+      publisher_id: createdPublisherId,
+      artist_id: linkedArtistId
     }
   });
 
@@ -393,7 +454,8 @@ exports.adminCreateAccount = onCall(async (request) => {
     email: cleanEmail,
     displayName: effectiveDisplayName,
     roles: cleanRoles,
-    publisherId: createdPublisherId
+    publisherId: createdPublisherId,
+    artistId: linkedArtistId
   };
 });
 
@@ -1102,20 +1164,23 @@ exports.updatePublisherProfile = onCall(async (request) => {
       }
     }
 
-    if (updates.name && repUid) {
+    const hasLogoUpdate = Object.prototype.hasOwnProperty.call(updates, "logo_url");
+    if ((updates.name || hasLogoUpdate) && repUid) {
       const repSnap = await db.collection("users").doc(repUid).get();
       if (repSnap.exists) {
         const repData = repSnap.data() || {};
         const oldRepName = String(repData.display_name || repData.displayName || "").trim();
-        if (
+        const shouldSyncName = Boolean(updates.name) && (
           repUid === uid ||
           !oldRepName ||
           (oldName && normalizeDuplicateKey(oldRepName) === normalizeDuplicateKey(oldName))
-        ) {
-          await repSnap.ref.update({
-            display_name: updates.name,
-            updated_at: now
-          });
+        );
+        const repUpdates = {};
+        if (shouldSyncName) repUpdates.display_name = updates.name;
+        if (hasLogoUpdate) repUpdates.avatar_url = updates.logo_url;
+        if (Object.keys(repUpdates).length > 0) {
+          repUpdates.updated_at = now;
+          await repSnap.ref.update(repUpdates);
         }
       }
     }
@@ -1763,12 +1828,59 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     }
   }
 
+  const now = FieldValue.serverTimestamp();
   await docRef.update({
     moderation_status: moderationStatus,
     review_note: cleanNote || null,
     reviewed_by: uid,
-    reviewed_at: FieldValue.serverTimestamp()
+    reviewed_at: now
   });
+
+  let cascadedApprovedSongCount = 0;
+  if (targetType === "album" && moderationStatus === "approved") {
+    const rawSongIds = Array.isArray(targetData.song_ids)
+      ? targetData.song_ids
+      : Array.isArray(targetData.songIds)
+        ? targetData.songIds
+        : [];
+    const idsFromAlbum = [...new Set(rawSongIds.map((s) => String(s || "").trim()).filter(Boolean))];
+    const [byAlbumSnake, byAlbumLegacy] = await Promise.all([
+      db.collection("songs").where("album_id", "==", targetId).get(),
+      db.collection("songs").where("albumId", "==", targetId).get()
+    ]);
+    const songsById = new Map();
+    for (const sDoc of [...byAlbumSnake.docs, ...byAlbumLegacy.docs]) {
+      songsById.set(sDoc.id, sDoc);
+    }
+    const missingSongIds = idsFromAlbum.filter((sid) => !songsById.has(sid));
+    if (missingSongIds.length > 0) {
+      const missingSnaps = await Promise.all(
+        missingSongIds.map((sid) => db.collection("songs").doc(sid).get())
+      );
+      for (const sSnap of missingSnaps) {
+        if (sSnap.exists) songsById.set(sSnap.id, sSnap);
+      }
+    }
+    const songsToApprove = [...songsById.values()].filter((sDoc) => {
+      const sData = sDoc.data() || {};
+      const curStatus = String(sData.moderation_status || sData.moderationStatus || "").trim().toLowerCase();
+      return curStatus !== "approved" && curStatus !== "removed";
+    });
+    for (let i = 0; i < songsToApprove.length; i += 400) {
+      const batch = db.batch();
+      const chunk = songsToApprove.slice(i, i + 400);
+      for (const sDoc of chunk) {
+        batch.update(sDoc.ref, {
+          moderation_status: "approved",
+          review_note: cleanNote || null,
+          reviewed_by: uid,
+          reviewed_at: now
+        });
+      }
+      await batch.commit();
+    }
+    cascadedApprovedSongCount = songsToApprove.length;
+  }
 
   await writeAuditLog({
     actorUid: uid,
@@ -1778,7 +1890,7 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     targetType,
     targetId,
     summary: `Kiểm duyệt ${targetType} '${targetData.title || targetId}' -> ${moderationStatus}`,
-    details: { moderationStatus, reviewNote: cleanNote }
+    details: { moderationStatus, reviewNote: cleanNote, cascadedApprovedSongCount }
   });
 
   const notifyResult = await notifyModerationOutcome({
@@ -1794,6 +1906,7 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     ok: true,
     targetId,
     moderation_status: moderationStatus,
+    cascadedApprovedSongCount,
     emailSent: notifyResult.emailSent,
     emailAttempted: notifyResult.emailAttempted
   };
@@ -2459,7 +2572,7 @@ exports.deleteArtistSong = onCall(async (request) => {
 exports.updateArtistAlbum = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { albumId, title, coverUrl } = request.data || {};
+  const { albumId, title, coverUrl, songIds } = request.data || {};
   const cleanAlbumId = String(albumId || "").trim();
   if (!cleanAlbumId) {
     throw new HttpsError("invalid-argument", "Thiếu albumId.");
@@ -2483,13 +2596,71 @@ exports.updateArtistAlbum = onCall(async (request) => {
     }
   }
 
-  const updates = { updated_at: FieldValue.serverTimestamp() };
+  const now = FieldValue.serverTimestamp();
+  const updates = { updated_at: now };
   if (typeof title === "string" && title.trim()) {
     updates.title = title.trim();
     updates.title_lowercase = title.trim().toLowerCase();
   }
-  if (typeof coverUrl === "string") updates.cover_url = coverUrl.trim() || null;
-  await albumRef.update(updates);
+  if (albumData.moderation_status === "rejected") {
+    updates.moderation_status = "pending";
+    updates.review_note = null;
+  }
+
+  if (Array.isArray(songIds)) {
+    const cleanSongIds = [...new Set(songIds.map((s) => String(s || "").trim()).filter(Boolean))];
+    const prevSongIds = Array.isArray(albumData.song_ids)
+      ? [...new Set(albumData.song_ids.map((s) => String(s || "").trim()).filter(Boolean))]
+      : [];
+    const removedSongIds = prevSongIds.filter((sid) => !cleanSongIds.includes(sid));
+    const [selectedSnaps, removedSnaps] = await Promise.all([
+      Promise.all(cleanSongIds.map((sid) => db.collection("songs").doc(sid).get())),
+      Promise.all(removedSongIds.map((sid) => db.collection("songs").doc(sid).get()))
+    ]);
+    const selectedSongs = selectedSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, data: s.data() || {} }));
+    const firstSongCover = String((selectedSongs.find((s) => s.data.cover_url)?.data.cover_url) || "").trim();
+    updates.song_ids = cleanSongIds;
+    if (typeof coverUrl === "string") {
+      updates.cover_url = coverUrl.trim() || firstSongCover || null;
+    } else if (!albumData.cover_url && firstSongCover) {
+      updates.cover_url = firstSongCover;
+    }
+
+    const batch = db.batch();
+    batch.update(albumRef, updates);
+    selectedSongs.forEach((s, idx) => {
+      const songArtistId = String(s.data.artist_id || s.data.artistId || "").trim();
+      const submittedBy = String(s.data.submitted_by_uid || "").trim();
+      const canTouch = isAdmin || songArtistId === albumArtistId || submittedBy === uid ||
+        (songArtistId && caller.managedArtistIds.includes(songArtistId));
+      if (canTouch) {
+        batch.update(db.collection("songs").doc(s.id), {
+          album_id: cleanAlbumId,
+          track_number: idx + 1,
+          updated_at: now
+        });
+      }
+    });
+    removedSnaps.filter((s) => s.exists).forEach((s) => {
+      const sData = s.data() || {};
+      const songArtistId = String(sData.artist_id || sData.artistId || "").trim();
+      const submittedBy = String(sData.submitted_by_uid || "").trim();
+      const currentAlbumId = String(sData.album_id || sData.albumId || "").trim();
+      const canTouch = isAdmin || songArtistId === albumArtistId || submittedBy === uid ||
+        (songArtistId && caller.managedArtistIds.includes(songArtistId));
+      if (canTouch && currentAlbumId === cleanAlbumId) {
+        batch.update(db.collection("songs").doc(s.id), {
+          album_id: "",
+          track_number: 0,
+          updated_at: now
+        });
+      }
+    });
+    await batch.commit();
+  } else {
+    if (typeof coverUrl === "string") updates.cover_url = coverUrl.trim() || null;
+    await albumRef.update(updates);
+  }
 
   await writeAuditLog({
     actorUid: uid,

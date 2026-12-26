@@ -60,19 +60,43 @@ data class User(
             .map { it.id }
             .distinct()
 
+    /** Đơn vị phát hành chính (khớp `displayName` hoặc bản ghi `active` đầu tiên theo ID). */
+    val primaryPublisher: Publisher?
+        get() = resolvePrimaryPublisher(representedPublishers, displayName)
+
     /** Avatar/logo thật hiệu lực của tài khoản (ưu tiên ảnh thật thay vì ảnh mặc định `/logo.svg`). */
     val effectiveAvatarUrl: String
         get() = if (representedPublishers.isNotEmpty() && AdminRole.PUBLISHER in adminRoles) {
             pickRealAvatarUrl(
+                primaryPublisher?.logoUrl,
                 representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl,
                 avatarUrl
             )
         } else {
             pickRealAvatarUrl(
                 avatarUrl,
+                primaryPublisher?.logoUrl,
                 representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl
             )
         }
+}
+
+/**
+ * Chọn đơn vị phát hành chính nhất quán khi một tài khoản đại diện nhiều `publishers`:
+ * ưu tiên bản ghi khớp `preferredDisplayName` (không phân biệt hoa/thường), sau đó ưu tiên `active` rồi theo `id`.
+ */
+fun resolvePrimaryPublisher(
+    publishers: List<Publisher>,
+    preferredDisplayName: String = ""
+): Publisher? {
+    if (publishers.isEmpty()) return null
+    val cleanName = preferredDisplayName.trim()
+    if (cleanName.isNotBlank()) {
+        publishers.firstOrNull { it.name.trim().equals(cleanName, ignoreCase = true) }?.let { return it }
+    }
+    return publishers
+        .sortedWith(compareBy<Publisher>({ !it.isActive }, { it.id }))
+        .firstOrNull()
 }
 
 /**

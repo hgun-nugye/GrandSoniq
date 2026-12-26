@@ -5,11 +5,16 @@ import android.media.MediaPlayer
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
@@ -801,6 +806,337 @@ internal fun ParticipatingArtistsPicker(
 }
 
 @Composable
+internal fun UploadedImageDemoCard(
+    imageUrl: String,
+    label: String,
+    isCircle: Boolean = false,
+    isWide: Boolean = false,
+    onClear: (() -> Unit)? = null
+) {
+    if (imageUrl.isBlank()) return
+    var showFullPreview by remember(imageUrl) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(GrandSoniqBackground)
+            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .clickable { showFullPreview = true }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        when {
+            isCircle -> GrandSoniqArtwork(
+                url = imageUrl,
+                modifier = Modifier
+                    .size(60.dp)
+                    .border(1.5.dp, GrandSoniqAccent, CircleShape),
+                shape = CircleShape,
+                fallbackIcon = GrandSoniqIcons.Person
+            )
+            isWide -> GrandSoniqArtwork(
+                url = imageUrl,
+                modifier = Modifier
+                    .width(104.dp)
+                    .height(60.dp),
+                shape = RoundedCornerShape(8.dp),
+                fallbackIcon = GrandSoniqIcons.Album
+            )
+            else -> GrandSoniqArtwork(
+                url = imageUrl,
+                modifier = Modifier.size(60.dp),
+                shape = RoundedCornerShape(8.dp),
+                fallbackIcon = GrandSoniqIcons.Album
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = GrandSoniqAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.gov_media_upload_image_success),
+                    color = GrandSoniqAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (label.isNotBlank()) {
+                Text(
+                    text = label,
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = stringResource(R.string.gov_media_preview_tap_hint),
+                color = GrandSoniqTextMuted,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onClear != null) {
+            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Close,
+                    contentDescription = stringResource(R.string.gov_media_clear_image_btn),
+                    tint = GrandSoniqTextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+    if (showFullPreview) {
+        ImageDemoPreviewDialog(
+            imageUrl = imageUrl,
+            title = label.ifBlank { stringResource(R.string.gov_media_image_preview_title) },
+            onDismiss = { showFullPreview = false }
+        )
+    }
+}
+
+@Composable
+internal fun ImageDemoPreviewDialog(
+    imageUrl: String,
+    title: String,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = GrandSoniqPanel,
+            border = BorderStroke(1.dp, GrandSoniqDivider)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = title.ifBlank { stringResource(R.string.gov_media_image_preview_title) },
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.gov_media_upload_image_success),
+                            color = GrandSoniqAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = stringResource(R.string.common_close),
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 220.dp, max = 420.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GrandSoniqBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_close),
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("InflateParams")
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun InlineCanvasDemoVideoPlayer(
+    videoUrl: String,
+    isActive: Boolean,
+    onExpand: () -> Unit
+) {
+    val context = LocalContext.current
+    var player by remember(videoUrl) { mutableStateOf<ExoPlayer?>(null) }
+    var hasFrame by remember(videoUrl) { mutableStateOf(false) }
+    var hasError by remember(videoUrl) { mutableStateOf(false) }
+    var videoSize by remember(videoUrl) { mutableStateOf(VideoSize.UNKNOWN) }
+
+    DisposableEffect(context, videoUrl) {
+        val exoPlayer = ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hasFrame = true
+                hasError = false
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = size
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                hasError = true
+                hasFrame = false
+            }
+        }
+        exoPlayer.addListener(listener)
+        exoPlayer.setMediaItem(MediaItem.fromUri(videoUrl))
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = isActive
+        player = exoPlayer
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+            player = null
+        }
+    }
+
+    LaunchedEffect(player, isActive) {
+        player?.playWhenReady = isActive
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clipToBounds()
+            .background(GrandSoniqElevated)
+            .clickable(onClick = onExpand),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            factory = { viewContext ->
+                (LayoutInflater.from(viewContext)
+                    .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    clipChildren = true
+                    clipToPadding = true
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            },
+            update = { view ->
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.player = player
+                view.alpha = if (hasFrame) 1f else 0f
+                val layoutKey = "${videoSize.width}x${videoSize.height}:$hasFrame"
+                if (view.tag != layoutKey) {
+                    view.tag = layoutKey
+                    view.post {
+                        view.videoSurfaceView?.requestLayout()
+                        view.requestLayout()
+                    }
+                }
+            },
+            onRelease = { it.player = null },
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+        )
+        if (hasError) {
+            Text(
+                text = stringResource(R.string.cloudinary_err_video_unreadable),
+                color = GrandSoniqError,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(12.dp)
+            )
+        } else if (!hasFrame) {
+            LinearProgressIndicator(
+                color = GrandSoniqAccent,
+                trackColor = GrandSoniqBackground,
+                modifier = Modifier.fillMaxWidth(0.55f)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.65f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.Play,
+                contentDescription = null,
+                tint = GrandSoniqAccent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = stringResource(R.string.gov_media_video_preview_tap_hint),
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ShortVideoCanvasPicker(
     shortVideoUrl: String,
     durationMs: Long,
@@ -830,51 +1166,63 @@ internal fun ShortVideoCanvasPicker(
                 color = GrandSoniqAccent
             )
         } else if (shortVideoUrl.isNotBlank()) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(GrandSoniqBackground)
-                    .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                    .clickable { showPreviewDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .border(1.dp, GrandSoniqAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.Play,
-                    contentDescription = stringResource(R.string.gov_canvas_preview_btn),
-                    tint = GrandSoniqAccent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = displayName.ifBlank { stringResource(R.string.gov_canvas_ready_badge) },
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val metaText = if (durationMs > 0L) {
-                        "${formatGovernanceDuration(durationMs)} · ${stringResource(R.string.gov_canvas_preview_btn)}"
-                    } else {
-                        stringResource(R.string.gov_canvas_preview_btn)
-                    }
-                    Text(
-                        text = metaText,
-                        color = GrandSoniqAccent,
-                        fontSize = 10.sp
-                    )
-                }
-                IconButton(onClick = onClearVideo, modifier = Modifier.size(28.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Icon(
-                        imageVector = GrandSoniqIcons.Close,
-                        contentDescription = stringResource(R.string.gov_canvas_clear_btn),
-                        tint = GrandSoniqTextMuted,
-                        modifier = Modifier.size(15.dp)
+                        imageVector = GrandSoniqIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = stringResource(R.string.gov_media_upload_video_success),
+                            color = GrandSoniqAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val titlePart = displayName.ifBlank { stringResource(R.string.gov_canvas_ready_badge) }
+                        val metaText = if (durationMs > 0L) {
+                            "$titlePart · ${formatGovernanceDuration(durationMs)}"
+                        } else {
+                            titlePart
+                        }
+                        Text(
+                            text = metaText,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onClearVideo, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = stringResource(R.string.gov_canvas_clear_btn),
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
+                InlineCanvasDemoVideoPlayer(
+                    videoUrl = shortVideoUrl,
+                    isActive = !showPreviewDialog,
+                    onExpand = { showPreviewDialog = true }
+                )
             }
             if (showPreviewDialog) {
                 CanvasVideoPreviewDialog(

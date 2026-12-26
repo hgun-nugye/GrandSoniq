@@ -69,6 +69,7 @@ import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -392,7 +393,11 @@ private fun AdminUsersTabContent(
     var userSearchQuery by remember { mutableStateOf("") }
     var userRoleFilter by remember { mutableStateOf(initialUserRoleFilter) }
 
-    val publisherByRepUid = remember(publishers) { publishers.associateBy { it.representativeUid } }
+    val publishersByRepUid = remember(publishers) {
+        publishers
+            .filter { it.representativeUid.isNotBlank() }
+            .groupBy { it.representativeUid }
+    }
     val publisherById = remember(publishers) { publishers.associateBy { it.id } }
 
     val roleCounts = remember(managedUsers) {
@@ -412,7 +417,8 @@ private fun AdminUsersTabContent(
         managedUsers.filter { u ->
             val matchesQuery = q.isEmpty() ||
                 u.email.lowercase().contains(q) ||
-                u.displayName.lowercase().contains(q)
+                u.displayName.lowercase().contains(q) ||
+                publishersByRepUid[u.uid].orEmpty().any { it.name.lowercase().contains(q) }
             val matchesFilter = when (userRoleFilter) {
                 "user" -> u.adminRoles.isEmpty() && u.representedPublishers.isEmpty()
                 "publisher" -> AdminRole.PUBLISHER in u.adminRoles || u.representedPublishers.isNotEmpty()
@@ -475,11 +481,18 @@ private fun AdminUsersTabContent(
             filteredUsers.drop(safeUsersPage * ADMIN_LIST_PAGE_SIZE).take(ADMIN_LIST_PAGE_SIZE)
         }
         pagedUsers.forEach { target ->
-            val linkedPub = publisherByRepUid[target.uid]
-                ?: target.representedPublishers.firstOrNull()?.let { publisherById[it.id] ?: it }
+            val repPubs = (publishersByRepUid[target.uid].orEmpty() +
+                target.representedPublishers.map { publisherById[it.id] ?: it })
+                .distinctBy { it.id }
+            val linkedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(repPubs, target.displayName)
+            val extraPublisherNames = repPubs
+                .filter { it.id != linkedPub?.id }
+                .map { it.name.trim() }
+                .filter { it.isNotBlank() }
             AdminUserItemCard(
                 target = target,
                 linkedPub = linkedPub,
+                extraPublisherNames = extraPublisherNames,
                 canManageTarget = target.uid != currentAdminUid,
                 onRequestAction = onRequestAction
             )
@@ -521,6 +534,7 @@ private fun AdminCreateAccountCard(
     var newAccountRoleType by remember {
         mutableStateOf(
             when (userRoleFilter) {
+                "artist" -> "artist"
                 "publisher" -> "publisher"
                 "editor" -> "editor"
                 else -> "user"
@@ -549,6 +563,7 @@ private fun AdminCreateAccountCard(
             onClick = {
                 if (!showCreateAccountForm) {
                     newAccountRoleType = when (userRoleFilter) {
+                        "artist" -> "artist"
                         "publisher" -> "publisher"
                         "editor" -> "editor"
                         else -> "user"
@@ -576,6 +591,7 @@ private fun AdminCreateAccountCard(
             ) {
                 listOf(
                     "user" to R.string.gov_account_type_user,
+                    "artist" to R.string.gov_account_type_artist,
                     "publisher" to R.string.gov_account_type_publisher,
                     "editor" to R.string.gov_account_type_editor
                 ).forEach { (key, labelRes) ->
@@ -586,36 +602,47 @@ private fun AdminCreateAccountCard(
                     )
                 }
             }
+            val nameLabelRes = when (newAccountRoleType) {
+                "publisher" -> R.string.gov_create_account_pub_display_label
+                "artist" -> R.string.gov_create_account_artist_display_label
+                else -> R.string.gov_create_account_name_label
+            }
             val effectivePreviewAvatar = newAccountAvatarUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL }
             GovernanceItemCard {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    GrandSoniqArtwork(
-                        url = effectivePreviewAvatar,
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person
-                    )
+                    if (newAccountRoleType == "artist") {
+                        ArtistInitialAvatar(
+                            name = newAccountName.trim().ifBlank { stringResource(R.string.gov_account_type_artist) },
+                            avatarUrl = newAccountAvatarUrl,
+                            size = 44.dp
+                        )
+                    } else {
+                        GrandSoniqArtwork(
+                            url = effectivePreviewAvatar,
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                            fallbackIcon = GrandSoniqIcons.Person
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = newAccountName.trim().ifBlank {
-                                stringResource(
-                                    if (newAccountRoleType == "publisher") {
-                                        R.string.gov_create_account_pub_display_label
-                                    } else {
-                                        R.string.gov_create_account_name_label
-                                    }
-                                )
-                            },
+                            text = newAccountName.trim().ifBlank { stringResource(nameLabelRes) },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = GrandSoniqTextPrimary
                         )
                         Text(
                             text = if (newAccountAvatarUrl.isBlank()) {
-                                stringResource(R.string.gov_create_account_default_avatar_hint)
+                                stringResource(
+                                    if (newAccountRoleType == "artist") {
+                                        R.string.gov_create_account_artist_avatar_hint
+                                    } else {
+                                        R.string.gov_create_account_default_avatar_hint
+                                    }
+                                )
                             } else {
                                 newAccountEmail.trim().ifBlank { stringResource(R.string.gov_preview_section_label) }
                             },
@@ -626,9 +653,11 @@ private fun AdminCreateAccountCard(
                     TextButton(
                         enabled = !isUploadingImage,
                         onClick = {
-                            accountAvatarPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            runCatching {
+                                accountAvatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         }
                     ) {
                         Text(
@@ -640,16 +669,19 @@ private fun AdminCreateAccountCard(
                     }
                 }
             }
+            if (isUploadingImage) {
+                Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+            }
+            UploadedImageDemoCard(
+                imageUrl = newAccountAvatarUrl,
+                label = stringResource(R.string.gov_pick_avatar_btn),
+                isCircle = true,
+                onClear = { newAccountAvatarUrl = "" }
+            )
             GovernanceField(
                 value = newAccountName,
                 onValueChange = { newAccountName = it },
-                label = stringResource(
-                    if (newAccountRoleType == "publisher") {
-                        R.string.gov_create_account_pub_display_label
-                    } else {
-                        R.string.gov_create_account_name_label
-                    }
-                )
+                label = stringResource(nameLabelRes)
             )
             GovernanceField(
                 value = newAccountEmail,
@@ -679,6 +711,7 @@ private fun AdminCreateAccountCard(
                 enabled = canCreate,
                 onClick = {
                     val targetRoles = when (newAccountRoleType) {
+                        "artist" -> setOf(AdminRole.ARTIST)
                         "publisher" -> setOf(AdminRole.PUBLISHER)
                         "editor" -> setOf(AdminRole.EDITOR)
                         else -> emptySet()
@@ -709,6 +742,7 @@ private fun AdminCreateAccountCard(
 private fun AdminUserItemCard(
     target: User,
     linkedPub: Publisher?,
+    extraPublisherNames: List<String> = emptyList(),
     canManageTarget: Boolean,
     onRequestAction: (PendingAccountAction) -> Unit
 ) {
@@ -767,6 +801,15 @@ private fun AdminUserItemCard(
                             ),
                             fontSize = 11.sp,
                             color = if (linkedPub.isActive) GrandSoniqAccent else GrandSoniqError
+                        )
+                    }
+                    if (extraPublisherNames.isNotEmpty()) {
+                        Text(
+                            text = "+${extraPublisherNames.size}: ${extraPublisherNames.joinToString(", ")}",
+                            fontSize = 10.sp,
+                            color = GrandSoniqTextMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

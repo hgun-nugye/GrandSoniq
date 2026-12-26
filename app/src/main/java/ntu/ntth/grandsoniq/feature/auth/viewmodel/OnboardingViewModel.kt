@@ -56,15 +56,15 @@ internal class OnboardingViewModel @Inject constructor(
     private val appLocaleManager: AppLocaleManager,
     @ApplicationContext context: Context
 ) : ViewModel() {
-    private val _access = MutableStateFlow<AccountAccess>(AccountAccess.Checking)
-    val access = _access.asStateFlow()
-    private val _state = MutableStateFlow(OnboardingUiState())
-    val state = _state.asStateFlow()
-
     private val onboardingProgress = context.getSharedPreferences("onboarding_progress", Context.MODE_PRIVATE)
 
     private var observedUid: String? = null
     private var observedProvider: String? = null
+    private val _access = MutableStateFlow(initialAccountAccess())
+    val access = _access.asStateFlow()
+    private val _state = MutableStateFlow(OnboardingUiState())
+    val state = _state.asStateFlow()
+
     private var providerCheck: Job? = null
     private var profileEvaluationJob: Job? = null
     private var profileListener: ListenerRegistration? = null
@@ -75,17 +75,41 @@ internal class OnboardingViewModel @Inject constructor(
     private var automaticSendAttempted = false
     private val authListener = FirebaseAuth.IdTokenListener { resolveAccount() }
 
+    private fun initialAccountAccess(): AccountAccess {
+        val user = auth.currentUser ?: return AccountAccess.Checking
+        if (!onboardingProgress.getBoolean("home_ready_${user.uid}", false)) {
+            return AccountAccess.Checking
+        }
+        val savedProvider = onboardingProgress.getString("home_provider_${user.uid}", null)?.takeIf { it.isNotBlank() }
+        val providers = user.providerData.map { it.providerId }.filter { it != "firebase" }.toSet()
+        val provider = onboardingProvider(providers, savedProvider) ?: savedProvider ?: return AccountAccess.Checking
+        observedUid = user.uid
+        observedProvider = provider
+        return AccountAccess.SignedIn(
+            uid = user.uid,
+            email = user.email.orEmpty(),
+            displayName = user.displayName.orEmpty(),
+            step = AccountStep.Home,
+            hasEmailStep = requiresEmailCode(provider)
+        )
+    }
+
     init {
         auth.addIdTokenListener(authListener)
         viewModelScope.launch {
             var wasOnline = networkMonitor.currentStatus().isOnline
             networkMonitor.status.map { it.isOnline }.collect { isOnline ->
+                val currentUser = auth.currentUser
+                val alreadyInHome = currentUser != null &&
+                    (_access.value as? AccountAccess.SignedIn)?.let {
+                        it.uid == currentUser.uid && it.step == AccountStep.Home
+                    } == true
                 if (!isOnline && wasOnline && _access.value == AccountAccess.Checking) {
-                    auth.currentUser?.let { user ->
+                    currentUser?.let { user ->
                         val provider = observedProvider
                         if (provider != null) startProfileWait(user, provider, OFFLINE_ACCOUNT_WAIT_MILLIS)
                     }
-                } else if (shouldRetryAccountAfterNetworkRestore(wasOnline, isOnline) && auth.currentUser != null) {
+                } else if (shouldRetryAccountAfterNetworkRestore(wasOnline, isOnline) && currentUser != null && !alreadyInHome) {
                     resolveAccount(retry = true)
                 }
                 wasOnline = isOnline
@@ -103,13 +127,21 @@ internal class OnboardingViewModel @Inject constructor(
             return
         }
 
+        val alreadyInHomeForSameUser = (_access.value as? AccountAccess.SignedIn)
+            ?.let { it.uid == user.uid && it.step == AccountStep.Home } == true
+        if (alreadyInHomeForSameUser && !retry) {
+            return
+        }
+
         val providers = user.providerData.map { it.providerId }.filter { it != "firebase" }.toSet()
         if (providers.size <= 1) {
             observeAccount(user, onboardingProvider(providers), retry)
             return
         }
 
-        if (observedUid != user.uid || retry) _access.value = AccountAccess.Checking
+        if ((observedUid != user.uid || retry) && !alreadyInHomeForSameUser) {
+            _access.value = AccountAccess.Checking
+        }
         providerCheck = viewModelScope.launch {
             val provider = try {
                 withTimeoutOrNull(10_000) { user.getIdToken(false).await().signInProvider }
@@ -124,7 +156,11 @@ internal class OnboardingViewModel @Inject constructor(
     }
 
     private fun observeAccount(user: FirebaseUser?, provider: String?, retry: Boolean) {
+        val previousUid = observedUid
         val accountChanged = observedUid != user?.uid || observedProvider != provider
+        val alreadyInHomeForSameUser = user != null && (_access.value as? AccountAccess.SignedIn)
+            ?.let { it.uid == user.uid && it.step == AccountStep.Home } == true
+        if (!accountChanged && alreadyInHomeForSameUser) return
         if (!accountChanged && !retry && _access.value != AccountAccess.Checking &&
             _access.value != AccountAccess.Unavailable
         ) return
@@ -145,6 +181,12 @@ internal class OnboardingViewModel @Inject constructor(
         observedProvider = provider
 
         if (user == null) {
+            if (!previousUid.isNullOrBlank()) {
+                onboardingProgress.edit {
+                    remove("home_ready_$previousUid")
+                    remove("home_provider_$previousUid")
+                }
+            }
             _access.value = AccountAccess.SignedOut
             return
         }
@@ -373,9 +415,18 @@ internal class OnboardingViewModel @Inject constructor(
         val displayName = profile.getString("display_name") ?: profile.getString("displayName") ?: name
         _access.value = AccountAccess.SignedIn(uid, email, displayName, step, requiresEmailCode(provider))
         if (step == AccountStep.Home) {
+            onboardingProgress.edit {
+                putBoolean("home_ready_$uid", true)
+                putString("home_provider_$uid", provider)
+            }
             // Onboarding đã hoàn tất -> gỡ listener thừa vì AuthRepository và BillingRepository đã đồng bộ phiên.
             profileListener?.remove()
             profileListener = null
+        } else {
+            onboardingProgress.edit {
+                remove("home_ready_$uid")
+                remove("home_provider_$uid")
+            }
         }
     }
 
@@ -442,7 +493,16 @@ internal class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun signOut() = authRepository.signOut()
+    fun signOut() {
+        val uid = auth.currentUser?.uid
+        if (!uid.isNullOrBlank()) {
+            onboardingProgress.edit {
+                remove("home_ready_$uid")
+                remove("home_provider_$uid")
+            }
+        }
+        authRepository.signOut()
+    }
 
     private fun runAction(uid: String, request: OnboardingRequest, operation: suspend () -> Unit) {
         if (_state.value.request != null) return

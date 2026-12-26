@@ -107,6 +107,8 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
@@ -966,6 +968,7 @@ fun PlayerScreen(
             if (artists.isNotEmpty() || songPublisher != null) {
                 PlayerCreditsCard(
                     artists = artists,
+                    artistCredits = loadedCredits.ifEmpty { song.resolvedArtistCredits() },
                     publisher = songPublisher,
                     followingArtistIds = state.followingArtistIds,
                     base = base,
@@ -1525,6 +1528,7 @@ private fun LyricsPreviewCard(
 @Composable
 private fun PlayerCreditsCard(
     artists: List<Artist>,
+    artistCredits: List<SongArtistCredit> = emptyList(),
     publisher: Publisher?,
     followingArtistIds: Set<String>,
     base: Color,
@@ -1533,6 +1537,9 @@ private fun PlayerCreditsCard(
     onPublisherClick: (Publisher) -> Unit,
     onToggleFollow: ((Artist) -> Unit)?
 ) {
+    val creditsByArtistId = remember(artistCredits) {
+        artistCredits.associateBy { it.artistId }
+    }
     Column(
         Modifier.fillMaxWidth().padding(top = 16.dp).padding(horizontal = PlayerDesign.CardMargin)
             .background(PlayerDesign.Credits, PlayerDesign.CardShape).padding(20.dp)
@@ -1548,7 +1555,7 @@ private fun PlayerCreditsCard(
         }
         Spacer(Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            artists.take(3).forEachIndexed { index, artist ->
+            artists.take(4).forEachIndexed { index, artist ->
                 val hasProfile = artist.id.isNotBlank()
                 val canFollow = hasProfile && onToggleFollow != null
                 val profileLink = if (hasProfile) {
@@ -1595,7 +1602,13 @@ private fun PlayerCreditsCard(
                                 )
                             }
                         }
-                        Text(stringResource(R.string.now_playing_performer), color = PlayerDesign.CreditsMuted,
+                        val roleLabel = when (artist.id.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }) {
+                            SongArtistRole.PRODUCER -> stringResource(R.string.gov_artist_role_producer)
+                            SongArtistRole.COMPOSER -> stringResource(R.string.gov_artist_role_composer)
+                            SongArtistRole.FEATURED -> "${stringResource(R.string.now_playing_performer)} · ${stringResource(R.string.gov_artist_role_featured)}"
+                            SongArtistRole.MAIN, null -> stringResource(R.string.now_playing_performer)
+                        }
+                        Text(roleLabel, color = PlayerDesign.CreditsMuted,
                             fontSize = 13.sp, lineHeight = 16.sp)
                     }
                     if (canFollow) {

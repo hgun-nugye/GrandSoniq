@@ -181,14 +181,17 @@ class AuthRepositoryImpl @Inject constructor(
             val isPurePublisher = AdminRole.PUBLISHER in effectiveRoles &&
                 AdminRole.ADMIN !in effectiveRoles &&
                 AdminRole.EDITOR !in effectiveRoles
-            val realPublisherLogo = latestPublishers
-                .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }
-                ?.logoUrl
+            val primaryPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(latestPublishers, base.displayName)
+            val realPublisherLogo = primaryPub?.logoUrl
+                ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
+                ?: latestPublishers
+                    .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }
+                    ?.logoUrl
             val realArtistAvatar = latestArtistAvatar
                 ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
             val syncedDisplayName = when {
                 isPureArtist -> latestArtistName?.takeIf { it.isNotBlank() } ?: base.displayName
-                isPurePublisher -> latestPublishers.firstOrNull { it.name.isNotBlank() }?.name ?: base.displayName
+                isPurePublisher -> primaryPub?.name?.takeIf { it.isNotBlank() } ?: base.displayName
                 else -> base.displayName
             }
             val syncedAvatar = when {
@@ -633,22 +636,64 @@ class AuthRepositoryImpl @Inject constructor(
                         }
                     }
                 }
-                val ownedPublishers = firestore.collection("publishers")
+                val ownedPublishersBySnake = firestore.collection("publishers")
                     .whereEqualTo("representative_uid", uid)
                     .get()
                     .await()
                     .documents
+                val ownedPublishersByLegacy = runCatching {
+                    firestore.collection("publishers")
+                        .whereEqualTo("representativeUid", uid)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+                val ownedPublishers = (ownedPublishersBySnake + ownedPublishersByLegacy)
+                    .distinctBy { it.id }
                 if (ownedPublishers.isNotEmpty()) {
+                    val primaryPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
+                        ownedPublishers.mapNotNull { it.toPublisherSafe() },
+                        displayName ?: userSnap.getString("display_name").orEmpty()
+                    )
+                    val targetPubDocs = if (ownedPublishers.size == 1 || primaryPub == null) {
+                        ownedPublishers
+                    } else {
+                        ownedPublishers.filter { it.id == primaryPub.id }.ifEmpty { listOf(ownedPublishers.first()) }
+                    }
                     val pubUpdates = buildMap<String, Any> {
                         displayName?.let { put("name", it) }
                         avatarUrl?.let { put("logo_url", it) }
                     }
                     if (pubUpdates.isNotEmpty()) {
                         firestore.runBatch { batch ->
-                            ownedPublishers.forEach { pubDoc ->
+                            targetPubDocs.forEach { pubDoc ->
                                 batch.update(pubDoc.reference, pubUpdates)
                             }
                         }.await()
+                    }
+                    val pubArtistUpdates = buildMap<String, Any> {
+                        displayName?.let {
+                            put("name", it)
+                            put("name_lowercase", it.trim().lowercase())
+                        }
+                        avatarUrl?.let { put("avatar_url", it) }
+                        put("updated_at", now)
+                    }
+                    targetPubDocs.map { it.id }.chunked(10).forEach { pubChunk ->
+                        val pubArtistDocs = runCatching {
+                            firestore.collection("artists")
+                                .whereIn("publisher_id", pubChunk)
+                                .get()
+                                .await()
+                                .documents
+                        }.getOrDefault(emptyList())
+                        if (pubArtistDocs.isNotEmpty()) {
+                            firestore.runBatch { batch ->
+                                pubArtistDocs.forEach { artDoc ->
+                                    batch.update(artDoc.reference, pubArtistUpdates)
+                                }
+                            }.await()
+                        }
                     }
                 }
             }

@@ -1489,6 +1489,11 @@ private fun PublisherSubmitSongTabContent(
     ) {
         Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
     }
+    UploadedImageDemoCard(
+        imageUrl = state.coverUrl,
+        label = stringResource(R.string.gov_pick_cover_btn),
+        onClear = { state.coverUrl = "" }
+    )
     ShortVideoCanvasPicker(
         shortVideoUrl = state.shortVideoUrl,
         durationMs = state.shortVideoDurationMs,
@@ -1996,6 +2001,11 @@ private fun PublisherSubmitAlbumTabContent(
     ) {
         Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
     }
+    UploadedImageDemoCard(
+        imageUrl = state.albumCoverUrl,
+        label = stringResource(R.string.gov_pick_cover_btn),
+        onClear = { state.albumCoverUrl = "" }
+    )
     SongMultiPickerBlock(
         label = stringResource(R.string.gov_album_song_picker_label, state.albumSongIds.size),
         songs = publisherSongsForAlbum,
@@ -2077,6 +2087,11 @@ private fun PublisherSubmitAlbumTabContent(
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                UploadedImageDemoCard(
+                    imageUrl = state.inlineTrackCoverUrl,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    onClear = { state.inlineTrackCoverUrl = "" }
+                )
                 ShortVideoCanvasPicker(
                     shortVideoUrl = state.inlineTrackVideoUrl,
                     durationMs = state.inlineTrackVideoDurationMs,
